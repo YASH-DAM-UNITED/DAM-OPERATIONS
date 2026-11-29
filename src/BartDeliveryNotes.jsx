@@ -66,10 +66,18 @@ function enteredQuantity(value) {
   const n=numberFromQuantity(v);
   return n!==null && Number.isFinite(n) && n>=0;
 }
+// Permit intermediate typing states, but require a complete decimal before submission.
+function deliveryQuantityInput(value) {
+  return /^[0-9]*(?:\.[0-9]*)?$(?![\s\S])/.test(String(value??''));
+}
+function validDeliveryQuantity(value) {
+  const v=String(value??'');
+  return /^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$(?![\s\S])/.test(v) && Number.isFinite(Number(v));
+}
 function rowQuantityIssue(row,documentType) {
   if(documentType==='STOCK_DOCUMENT')return enteredQuantity(row.quantity)&&row.quantityVerified===true?'':'Enter and verify the stock quantity';
-  if(!enteredQuantity(row.ordered)||row.orderedVerified!==true)return 'Enter and verify the ordered quantity';
-  if(!enteredQuantity(row.delivered)||row.deliveredVerified!==true)return 'Enter and verify the delivered quantity';
+  if(!validDeliveryQuantity(row.ordered)||row.orderedVerified!==true)return 'Enter and verify the ordered quantity';
+  if(!validDeliveryQuantity(row.delivered)||row.deliveredVerified!==true)return 'Enter and verify the delivered quantity';
   return '';
 }
 function rowReviewIssue(row,documentType) {
@@ -293,6 +301,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
     setPickerRow(null);setPickerSearch('');setError('');
   }
   function updateRow(index,field,value){
+    if((field==='ordered'||field==='delivered')&&!deliveryQuantityInput(value))return;
     setReviewOpen(false);
     setRows(old=>old.map((r,i)=>{
       if(i!==index)return r;
@@ -407,7 +416,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
       {!rows.length?<div className="dnv2-reviewempty"><PackageCheck size={44}/><h3>No products yet</h3><p>After scanning, products appear here for matching and verification.</p></div>:<div className="dnv2-rows">{visibleRows.length===0?<div className="dnv2-reviewempty"><CheckCircle2 size={34}/><p>No products match this filter.</p></div>:visibleRows.map(r=>{
         const i=r._index,delta=discrepancy(r),suggestions=master.filter(m=>nameScore(r.printedItem||r.item,m.item)>.60).sort((a,b)=>nameScore(r.printedItem||r.item,b.item)-nameScore(r.printedItem||r.item,a.item)).slice(0,3);
         return <article ref={el=>{if(el)reviewRowRefs.current[r.rowId]=el;}} onClick={()=>selectRow(r)} className={`dnv2-row ${!rowReviewIssue(r,documentType)?'verified':''} ${selectedRow===r.rowId?'dnv3-selected':''} ${newRowId===r.rowId?'dnv31-new-row':''}`} key={r.rowId||i}><div className="dnv2-rowhead"><div className="dnv2-rowtitle"><span className="dnv2-rownum">{i+1}</span><span className="dnv2-rowpage">Page {r.pageNo||1}</span><span className={`dnv2-status ${String(r.item||'').trim()?'good':'warn'}`}>{String(r.item||'').trim()?<Check size={12}/>:<CircleAlert size={12}/>} {!rowReviewIssue(r,documentType)?'Ready':'Needs review'}</span></div><div className="dnv2-rowbuttons"><button type="button" className="dnv32-find" title="Find or change catalog product" onClick={e=>{e.stopPropagation();setPickerRow(pickerRow===i?null:i);setPickerSearch('');setFilter('all');}}><Search size={15}/> Find / Change Product</button><button title="Remove row" disabled={busy} onClick={()=>deleteRow(i)}><Trash2 size={15}/></button></div></div>
-        <div className="dnv2-rowgrid"><label className="dnv2-sku-field">SKU<input value={r.sku||''} onChange={e=>updateRow(i,'sku',e.target.value)} placeholder="Unmatched"/></label><label className="dnv2-name-field">Product name<input value={r.item||''} onChange={e=>updateRow(i,'item',e.target.value)} placeholder="Product description"/></label><label className="dnv2-uom-field">UOM <small>Catalog</small><input value={r.uom||''} readOnly placeholder="—" title="UOM from the DAM item catalog"/></label>{documentType==='STOCK_DOCUMENT'?<><label>Detailed quantity<textarea value={r.detailedQty||''} onChange={e=>updateRow(i,'detailedQty',e.target.value)}/></label><label>Expiry date<textarea value={r.expireDate||''} onChange={e=>updateRow(i,'expireDate',e.target.value)}/></label><label>Quantity * {r.suggestedQuantity&&<small>Scanned: {r.suggestedQuantity} (enter to verify)</small>}<textarea aria-invalid={!enteredQuantity(r.quantity)} value={r.quantity??''} onChange={e=>updateRow(i,'quantity',e.target.value)}/></label></>:<><label className="dnv2-qty-field">ORDERED * {r.suggestedOrdered&&<small>Scanned: {r.suggestedOrdered} (enter to verify)</small>}<input aria-invalid={!enteredQuantity(r.ordered)} value={r.ordered??''} onChange={e=>updateRow(i,'ordered',e.target.value)} placeholder="Enter ordered qty"/></label><label className="dnv2-qty-field">DELIVERED * {r.suggestedDelivered&&<small>Scanned: {r.suggestedDelivered} (enter to verify)</small>}<input aria-invalid={!enteredQuantity(r.delivered)} value={r.delivered??''} onChange={e=>updateRow(i,'delivered',e.target.value)} placeholder="Enter delivered qty"/></label></>}</div>
+        <div className="dnv2-rowgrid"><label className="dnv2-sku-field">SKU<input value={r.sku||''} onChange={e=>updateRow(i,'sku',e.target.value)} placeholder="Unmatched"/></label><label className="dnv2-name-field">Product name<input value={r.item||''} onChange={e=>updateRow(i,'item',e.target.value)} placeholder="Product description"/></label><label className="dnv2-uom-field">UOM <small>Catalog</small><input value={r.uom||''} readOnly placeholder="—" title="UOM from the DAM item catalog"/></label>{documentType==='STOCK_DOCUMENT'?<><label>Detailed quantity<textarea value={r.detailedQty||''} onChange={e=>updateRow(i,'detailedQty',e.target.value)}/></label><label>Expiry date<textarea value={r.expireDate||''} onChange={e=>updateRow(i,'expireDate',e.target.value)}/></label><label>Quantity * {r.suggestedQuantity&&<small>Scanned: {r.suggestedQuantity} (enter to verify)</small>}<textarea aria-invalid={!enteredQuantity(r.quantity)} value={r.quantity??''} onChange={e=>updateRow(i,'quantity',e.target.value)}/></label></>:<><label className="dnv2-qty-field">ORDERED * {r.suggestedOrdered&&<small>Scanned: {r.suggestedOrdered} (enter to verify)</small>}<input type="text" inputMode="decimal" autoComplete="off" aria-invalid={!validDeliveryQuantity(r.ordered)} value={r.ordered??''} onChange={e=>updateRow(i,'ordered',e.target.value)} placeholder="Enter ordered qty"/></label><label className="dnv2-qty-field">DELIVERED * {r.suggestedDelivered&&<small>Scanned: {r.suggestedDelivered} (enter to verify)</small>}<input type="text" inputMode="decimal" autoComplete="off" aria-invalid={!validDeliveryQuantity(r.delivered)} value={r.delivered??''} onChange={e=>updateRow(i,'delivered',e.target.value)} placeholder="Enter delivered qty"/></label></>}</div>
         <div className="dnv2-rowfooter"><span className={`dnv2-match ${r.stockSku?'matched':'unmatched'}`}>{formatMatch(r)}</span>{r.deliverySku&&r.deliverySku!==r.sku&&<span className="dnv2-original">Printed SKU: {r.deliverySku}</span>}{delta&&<span className="dnv2-shortage">{delta.delta<0?'Shortage':'Excess'}: {Math.abs(delta.delta)} {delta.unit}</span>}{r.crossedOut&&<span className="dnv2-original">Possibly crossed out</span>}{rowReviewIssue(r,documentType)&&<span className="dnv32-review-error">{rowReviewIssue(r,documentType)}</span>}</div>
         {!r.stockSku&&<div className="dnv4-exception" onClick={e=>e.stopPropagation()}>
           <strong><CircleAlert size={15}/> Product not approved in the JSON catalog</strong>
