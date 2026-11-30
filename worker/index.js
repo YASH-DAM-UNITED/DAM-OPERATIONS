@@ -7557,10 +7557,9 @@ const amAttempts=new Map();
 async function amApi(request,env,url) {
   const reply=(data,status=200)=>{const r=jsonResponse(data,status);r.headers.set('Cache-Control','no-store');return r;};
   const action=url.pathname.split('/').pop();
-  if (!['directory','login','register','edit','inventory','history'].includes(action)) return reply({success:false,message:'Not found.'},404);
+  if (!['directory','login','register','reset','edit','inventory','history'].includes(action)) return reply({success:false,message:'Not found.'},404);
   if(request.method!=='POST') return reply({success:false,message:'POST required.'},405);
   const body=await request.json().catch(()=>({}));
-  if(action==='register' && !(await verifyAdminSession(request,env))) return reply({success:false,message:'Admin authorization is required for new registration.'},403);
   const state=await amRead(env);
   const branches=await adminReadBartMaster(env);
   const pass=String(body.passcode||'');
@@ -7569,13 +7568,23 @@ async function amApi(request,env,url) {
   const manager=state.rows.find(r=>matches(r)&&r.status==='Active');
   const publicProfile=r=>({id:r.id,name:r.name,codes:r.codes});
   const directory=()=>branches.map(b=>({code:b.code,name:b.name,taken:state.rows.some(r=>r.id!==manager?.id&&r.codes.includes(b.code))}));
-  if(action==='login'||action==='register'||(action!=='directory'&&!manager)||(action==='directory'&&pass&&!manager)) {
+  if(action==='reset'||action==='login'||action==='register'||(action!=='directory'&&!manager)||(action==='directory'&&pass&&!manager)) {
     const key=request.headers.get('CF-Connecting-IP')||'unknown'; const now=Date.now();
     const old=amAttempts.get(key); const entry=old&&old.until>now?old:{count:0,until:now+600000};
     if(entry.count>=10) return reply({success:false,message:'Too many attempts. Retry in 10 minutes.'},429);
     entry.count++; if(amAttempts.size>5000) amAttempts.clear(); amAttempts.set(key,entry);
   }
   if(action==='directory') return reply({success:true,branches:directory(),managers:state.rows.filter(r=>r.status==='Active').map(r=>({id:r.id,name:r.name,count:r.codes.length}))});
+  if(action==='reset') {
+    const expected=String(env.ADMIN_PORTAL_PASSWORD||'');
+    if(!expected) return reply({success:false,message:'Admin reset password is not configured.'},503);
+    if(typeof body.adminPassword!=='string'||body.adminPassword!==expected) return reply({success:false,message:'Invalid Admin password.'},401);
+    const target=state.rows.find(r=>r.id===body.managerId&&r.status==='Active');
+    if(!target) return reply({success:false,message:'Manager not found.'},404);
+    if(!pass.length||state.rows.some(r=>r.id!==target.id&&matches(r))) return reply({success:false,message:'Use a unique non-empty passcode.'},400);
+    await amSave(env,state,{...target,credential:pass,updated:new Date().toISOString()},target);
+    return reply({success:true});
+  }
   if(action==='register'||action==='edit') {
     if(action==='edit'&&!manager) return reply({success:false,message:'Invalid passcode.'},401);
     if(action==='register'&&(!pass.length||state.rows.some(matches))) return reply({success:false,message:'Use a unique non-empty passcode.'},400);
