@@ -7568,7 +7568,7 @@ async function amApi(request,env,url) {
   const manager=state.rows.find(r=>r.hash===hash&&r.status==='Active');
   const publicProfile=r=>({id:r.id,name:r.name,codes:r.codes});
   const directory=()=>branches.map(b=>({code:b.code,name:b.name,taken:state.rows.some(r=>r.id!==manager?.id&&r.codes.includes(b.code))}));
-  if(action==='directory') return reply({success:true,branches:directory()});
+  if(action==='directory') return reply({success:true,branches:directory(),managers:state.rows.filter(r=>r.status==='Active').map(r=>({id:r.id,name:r.name,count:r.codes.length}))});
   if(['login','register'].includes(action)) {
     const key=request.headers.get('CF-Connecting-IP')||'unknown'; const now=Date.now();
     const old=amAttempts.get(key); const entry=old&&old.until>now?old:{count:0,until:now+600000};
@@ -7577,7 +7577,7 @@ async function amApi(request,env,url) {
   }
   if(action==='register'||action==='edit') {
     if(action==='edit'&&!manager) return reply({success:false,message:'Invalid passcode.'},401);
-    if(action==='register'&&(pass.length<8||pass.length>128||state.rows.some(r=>r.hash===hash))) return reply({success:false,message:'Use a unique passcode of 8–128 characters.'},400);
+    if(action==='register'&&(!pass.length||state.rows.some(r=>r.hash===hash))) return reply({success:false,message:'Use a unique non-empty passcode.'},400);
     const name=action==='edit'?manager.name:String(body.name||'').trim();
     if(!name||name.length>100) return reply({success:false,message:'Enter a valid name.'},400);
     const codes=Array.isArray(body.codes)?[...new Set(body.codes)]:[];
@@ -7587,6 +7587,7 @@ async function amApi(request,env,url) {
     return reply({success:true,manager:publicProfile(row)});
   }
   if(!manager) return reply({success:false,message:'Invalid passcode.'},401);
+  if(action==='login' && body.managerId && body.managerId!==manager.id) return reply({success:false,message:'Invalid passcode for this profile.'},401);
   if(action==='login') return reply({success:true,manager:publicProfile(manager),branches:directory()});
   const selected=branches.filter(b=>manager.codes.includes(b.code));
   const results=await adminMapLimit(selected,6,async branch=>{try{return {...await adminReadBranchStock(env,branch,false),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
