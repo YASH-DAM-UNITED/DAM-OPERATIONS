@@ -7523,7 +7523,7 @@ async function brandItemsApi(request,env,url,brand) {
 }
 
 // Area Manager configuration: Google Sheets only; atomic revision guard across Workers.
-const AM_HEADERS = ['Manager ID','Manager Name','Passcode Hash','Assigned Branches','Status','Created At','Updated At'];
+const AM_HEADERS = ['Manager ID','Manager Name','Passcode','Assigned Branches','Status','Created At','Updated At','Credential Format'];
 const AM_TAB = 'Area Managers';
 async function amGoogle(env, suffix='', body) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.MASTER_SHEET_ID)}${suffix}`;
@@ -7542,53 +7542,54 @@ async function amRead(env) {
   }
   const revision=meta.namedRanges?.find(r=>r.name==='AM_CONFIG_REVISION');
   if (!sheet || !revision) throw new Error('Area Managers tab or revision guard missing. Contact admin.');
-  const rows=await getSheetValues(env,env.MASTER_SHEET_ID,"'Area Managers'!A:G");
-  if (AM_HEADERS.some((h,i)=>rows[0]?.[i]!==h)) throw new Error('Area Managers headers do not match.');
-  return {sheetId:sheet.properties.sheetId,revision:revision.namedRangeId,rows:rows.slice(1).map((r,i)=>({id:r[0],name:r[1],hash:r[2],codes:String(r[3]||'').split(',').filter(Boolean),status:r[4],created:r[5],updated:r[6],index:i+1})).filter(r=>r.id)};
+  const rows=await getSheetValues(env,env.MASTER_SHEET_ID,"'Area Managers'!A:H");
+  if (AM_HEADERS.slice(0,7).some((h,i)=>rows[0]?.[i]!==h && !(i===2 && rows[0]?.[i]==='Passcode Hash')) || (rows[0]?.[7] && rows[0][7]!==AM_HEADERS[7])) throw new Error('Area Managers headers do not match.');
+  return {sheetId:sheet.properties.sheetId,revision:revision.namedRangeId,rows:rows.slice(1).map((r,i)=>({id:r[0],name:r[1],credential:String(r[2]??''),format:r[7]||'legacy',codes:String(r[3]||'').split(',').filter(Boolean),status:r[4],created:r[5],updated:r[6],index:i+1})).filter(r=>r.id)};
 }
 async function amHash(env, passcode) {
-  return adminSign('area-manager-passcode:'+passcode,adminLoginSecret(env));
+  return adminSign('area-manager-passcode:'+passcode,env.AM_LEGACY_HASH_SECRET || adminLoginSecret(env));
 }
 async function amSave(env, state, row, existing) {
-  const values=[row.id,row.name,row.hash,row.codes.join(','),row.status,row.created,row.updated].map(stringValue=>({userEnteredValue:{stringValue}}));
-  await amGoogle(env,':batchUpdate',{requests:[{deleteNamedRange:{namedRangeId:state.revision}},{addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'AM_CONFIG_REVISION',range:{sheetId:state.sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}},existing?{updateCells:{start:{sheetId:state.sheetId,rowIndex:existing.index,columnIndex:0},rows:[{values}],fields:'userEnteredValue'}}:{appendCells:{sheetId:state.sheetId,rows:[{values}],fields:'userEnteredValue'}}]});
+  const values=[row.id,row.name,row.credential,row.codes.join(','),row.status,row.created,row.updated,'plain'].map(stringValue=>({userEnteredValue:{stringValue}}));
+  await amGoogle(env,':batchUpdate',{requests:[{updateCells:{start:{sheetId:state.sheetId,rowIndex:0,columnIndex:0},rows:[{values:AM_HEADERS.map(stringValue=>({userEnteredValue:{stringValue}}))}],fields:'userEnteredValue'}},{deleteNamedRange:{namedRangeId:state.revision}},{addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'AM_CONFIG_REVISION',range:{sheetId:state.sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}},existing?{updateCells:{start:{sheetId:state.sheetId,rowIndex:existing.index,columnIndex:0},rows:[{values}],fields:'userEnteredValue'}}:{appendCells:{sheetId:state.sheetId,rows:[{values}],fields:'userEnteredValue'}}]});
 }
 const amAttempts=new Map();
 async function amApi(request,env,url) {
   const reply=(data,status=200)=>{const r=jsonResponse(data,status);r.headers.set('Cache-Control','no-store');return r;};
-  if (!(await verifyAdminSession(request,env))) return reply({success:false,message:'BART Admin login required.'},401);
   const action=url.pathname.split('/').pop();
   if (!['directory','login','register','edit','inventory','history'].includes(action)) return reply({success:false,message:'Not found.'},404);
   if(request.method!=='POST') return reply({success:false,message:'POST required.'},405);
   const body=await request.json().catch(()=>({}));
+  if(action==='register' && !(await verifyAdminSession(request,env))) return reply({success:false,message:'Admin authorization is required for new registration.'},403);
   const state=await amRead(env);
   const branches=await adminReadBartMaster(env);
   const pass=String(body.passcode||'');
   const hash=pass?await amHash(env,pass):'';
-  const manager=state.rows.find(r=>r.hash===hash&&r.status==='Active');
+  const matches=r=>!!pass && (r.format==='plain'?r.credential===pass:r.credential===hash);
+  const manager=state.rows.find(r=>matches(r)&&r.status==='Active');
   const publicProfile=r=>({id:r.id,name:r.name,codes:r.codes});
   const directory=()=>branches.map(b=>({code:b.code,name:b.name,taken:state.rows.some(r=>r.id!==manager?.id&&r.codes.includes(b.code))}));
-  if(action==='directory') return reply({success:true,branches:directory(),managers:state.rows.filter(r=>r.status==='Active').map(r=>({id:r.id,name:r.name,count:r.codes.length}))});
-  if(['login','register'].includes(action)) {
+  if(action==='login'||action==='register'||(action!=='directory'&&!manager)||(action==='directory'&&pass&&!manager)) {
     const key=request.headers.get('CF-Connecting-IP')||'unknown'; const now=Date.now();
     const old=amAttempts.get(key); const entry=old&&old.until>now?old:{count:0,until:now+600000};
     if(entry.count>=10) return reply({success:false,message:'Too many attempts. Retry in 10 minutes.'},429);
     entry.count++; if(amAttempts.size>5000) amAttempts.clear(); amAttempts.set(key,entry);
   }
+  if(action==='directory') return reply({success:true,branches:directory(),managers:state.rows.filter(r=>r.status==='Active').map(r=>({id:r.id,name:r.name,count:r.codes.length}))});
   if(action==='register'||action==='edit') {
     if(action==='edit'&&!manager) return reply({success:false,message:'Invalid passcode.'},401);
-    if(action==='register'&&(!pass.length||state.rows.some(r=>r.hash===hash))) return reply({success:false,message:'Use a unique non-empty passcode.'},400);
+    if(action==='register'&&(!pass.length||state.rows.some(matches))) return reply({success:false,message:'Use a unique non-empty passcode.'},400);
     const name=action==='edit'?manager.name:String(body.name||'').trim();
     if(!name||name.length>100) return reply({success:false,message:'Enter a valid name.'},400);
     const codes=Array.isArray(body.codes)?[...new Set(body.codes)]:[];
     if(!codes.length||codes.some(c=>!directory().some(b=>b.code===c&&!b.taken))) return reply({success:false,message:'Select available branches only. Refresh if assignments changed.'},409);
-    const now=new Date().toISOString(); const row={id:manager?.id||crypto.randomUUID(),name,hash,codes,status:'Active',created:manager?.created||now,updated:now};
+    const now=new Date().toISOString(); const row={id:manager?.id||crypto.randomUUID(),name,credential:pass,codes,status:'Active',created:manager?.created||now,updated:now};
     await amSave(env,state,row,action==='edit'?manager:null);
     return reply({success:true,manager:publicProfile(row)});
   }
   if(!manager) return reply({success:false,message:'Invalid passcode.'},401);
   if(action==='login' && body.managerId && body.managerId!==manager.id) return reply({success:false,message:'Invalid passcode for this profile.'},401);
-  if(action==='login') return reply({success:true,manager:publicProfile(manager),branches:directory()});
+  if(action==='login') { if(manager.format!=='plain') await amSave(env,state,{...manager,credential:pass,updated:new Date().toISOString()},manager); return reply({success:true,manager:publicProfile(manager),branches:directory()}); }
   const selected=branches.filter(b=>manager.codes.includes(b.code));
   const results=await adminMapLimit(selected,6,async branch=>{try{return {...await adminReadBranchStock(env,branch,false),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
   const names=selected.map(b=>b.name); const base={success:true,branches:selected.map(({code,name})=>({code,name})),failedBranches:results.filter(r=>!r.ok).map(r=>({code:r.branch.code,name:r.branch.name,error:r.error}))};
