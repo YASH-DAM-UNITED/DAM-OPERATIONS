@@ -7522,6 +7522,80 @@ async function brandItemsApi(request,env,url,brand) {
   }catch(e){console.error('Brand item management:',e);return jsonResponse({success:false,message:e.message||'Item operation failed.'},500);}
 }
 
+// Area Manager configuration: Google Sheets only; atomic revision guard across Workers.
+const AM_HEADERS = ['Manager ID','Manager Name','Passcode Hash','Assigned Branches','Status','Created At','Updated At'];
+const AM_TAB = 'Area Managers';
+async function amGoogle(env, suffix='', body) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.MASTER_SHEET_ID)}${suffix}`;
+  const res = await googleRequest(env, token => fetch(url,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}));
+  if (!res.ok) throw new Error('Area Manager sheet operation failed. Refresh and retry.');
+  return res.json();
+}
+async function amRead(env) {
+  const metadata = () => amGoogle(env,'?fields=sheets.properties(sheetId,title),namedRanges(namedRangeId,name)');
+  let meta = await metadata();
+  let sheet = meta.sheets.find(s=>s.properties.title===AM_TAB);
+  if (!sheet) {
+    const sheetId = 184726501;
+    try { await amGoogle(env,':batchUpdate',{requests:[{addSheet:{properties:{sheetId,title:AM_TAB,gridProperties:{frozenRowCount:1}}}},{updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:[{values:AM_HEADERS.map(stringValue=>({userEnteredValue:{stringValue}}))}],fields:'userEnteredValue'}},{addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'AM_CONFIG_REVISION',range:{sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}}]}); } catch(e) { /* concurrent creation may have succeeded */ }
+    meta=await metadata(); sheet=meta.sheets.find(s=>s.properties.title===AM_TAB);
+  }
+  const revision=meta.namedRanges?.find(r=>r.name==='AM_CONFIG_REVISION');
+  if (!sheet || !revision) throw new Error('Area Managers tab or revision guard missing. Contact admin.');
+  const rows=await getSheetValues(env,env.MASTER_SHEET_ID,"'Area Managers'!A:G");
+  if (AM_HEADERS.some((h,i)=>rows[0]?.[i]!==h)) throw new Error('Area Managers headers do not match.');
+  return {sheetId:sheet.properties.sheetId,revision:revision.namedRangeId,rows:rows.slice(1).map((r,i)=>({id:r[0],name:r[1],hash:r[2],codes:String(r[3]||'').split(',').filter(Boolean),status:r[4],created:r[5],updated:r[6],index:i+1})).filter(r=>r.id)};
+}
+async function amHash(env, passcode) {
+  return adminSign('area-manager-passcode:'+passcode,adminLoginSecret(env));
+}
+async function amSave(env, state, row, existing) {
+  const values=[row.id,row.name,row.hash,row.codes.join(','),row.status,row.created,row.updated].map(stringValue=>({userEnteredValue:{stringValue}}));
+  await amGoogle(env,':batchUpdate',{requests:[{deleteNamedRange:{namedRangeId:state.revision}},{addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'AM_CONFIG_REVISION',range:{sheetId:state.sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}},existing?{updateCells:{start:{sheetId:state.sheetId,rowIndex:existing.index,columnIndex:0},rows:[{values}],fields:'userEnteredValue'}}:{appendCells:{sheetId:state.sheetId,rows:[{values}],fields:'userEnteredValue'}}]});
+}
+const amAttempts=new Map();
+async function amApi(request,env,url) {
+  const reply=(data,status=200)=>{const r=jsonResponse(data,status);r.headers.set('Cache-Control','no-store');return r;};
+  if (!(await verifyAdminSession(request,env))) return reply({success:false,message:'BART Admin login required.'},401);
+  const action=url.pathname.split('/').pop();
+  if (!['directory','login','register','edit','inventory','history'].includes(action)) return reply({success:false,message:'Not found.'},404);
+  if(request.method!=='POST') return reply({success:false,message:'POST required.'},405);
+  const body=await request.json().catch(()=>({}));
+  const state=await amRead(env);
+  const branches=await adminReadBartMaster(env);
+  const pass=String(body.passcode||'');
+  const hash=pass?await amHash(env,pass):'';
+  const manager=state.rows.find(r=>r.hash===hash&&r.status==='Active');
+  const publicProfile=r=>({id:r.id,name:r.name,codes:r.codes});
+  const directory=()=>branches.map(b=>({code:b.code,name:b.name,taken:state.rows.some(r=>r.id!==manager?.id&&r.codes.includes(b.code))}));
+  if(action==='directory') return reply({success:true,branches:directory()});
+  if(['login','register'].includes(action)) {
+    const key=request.headers.get('CF-Connecting-IP')||'unknown'; const now=Date.now();
+    const old=amAttempts.get(key); const entry=old&&old.until>now?old:{count:0,until:now+600000};
+    if(entry.count>=10) return reply({success:false,message:'Too many attempts. Retry in 10 minutes.'},429);
+    entry.count++; if(amAttempts.size>5000) amAttempts.clear(); amAttempts.set(key,entry);
+  }
+  if(action==='register'||action==='edit') {
+    if(action==='edit'&&!manager) return reply({success:false,message:'Invalid passcode.'},401);
+    if(action==='register'&&(pass.length<8||pass.length>128||state.rows.some(r=>r.hash===hash))) return reply({success:false,message:'Use a unique passcode of 8–128 characters.'},400);
+    const name=action==='edit'?manager.name:String(body.name||'').trim();
+    if(!name||name.length>100) return reply({success:false,message:'Enter a valid name.'},400);
+    const codes=Array.isArray(body.codes)?[...new Set(body.codes)]:[];
+    if(!codes.length||codes.some(c=>!directory().some(b=>b.code===c&&!b.taken))) return reply({success:false,message:'Select available branches only. Refresh if assignments changed.'},409);
+    const now=new Date().toISOString(); const row={id:manager?.id||crypto.randomUUID(),name,hash,codes,status:'Active',created:manager?.created||now,updated:now};
+    await amSave(env,state,row,action==='edit'?manager:null);
+    return reply({success:true,manager:publicProfile(row)});
+  }
+  if(!manager) return reply({success:false,message:'Invalid passcode.'},401);
+  if(action==='login') return reply({success:true,manager:publicProfile(manager),branches:directory()});
+  const selected=branches.filter(b=>manager.codes.includes(b.code));
+  const results=await adminMapLimit(selected,6,async branch=>{try{return {...await adminReadBranchStock(env,branch,false),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
+  const names=selected.map(b=>b.name); const base={success:true,branches:selected.map(({code,name})=>({code,name})),failedBranches:results.filter(r=>!r.ok).map(r=>({code:r.branch.code,name:r.branch.name,error:r.error}))};
+  if(action==='inventory') {const date=String(body.date||getJeddahYesterdayISO()); adminDateList(date,date);return reply({...base,date,...adminProcessStock(results,date,names)});}
+  const startDate=String(body.start||''),endDate=String(body.end||''); const dates=adminDateList(startDate,endDate);
+  return reply({...base,startDate,endDate,dates,byDate:Object.fromEntries(dates.map(d=>[d,adminProcessStock(results,d,names)]))});
+}
+
 export default {
 
   async fetch(
@@ -7863,6 +7937,9 @@ export default {
          BART ADMIN — GOOGLE ONLY / DEDICATED ADMIN ACCOUNT
       ====================================================== */
 
+      if (url.pathname.startsWith('/api/admin/bart/area-managers/')) {
+        try { return await amApi(request,env,url); } catch(e) { console.error('Area Manager operation failed',e.message); return jsonResponse({success:false,message:'Area Manager operation failed. Refresh and retry; contact admin if it persists.'},409); }
+      }
       if (url.pathname.startsWith("/api/admin/bart/")) {
         if (url.pathname === "/api/admin/bart/login" && request.method === "POST") {
           const body = await request.json().catch(() => ({}));

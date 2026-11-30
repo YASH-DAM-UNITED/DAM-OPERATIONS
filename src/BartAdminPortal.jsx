@@ -151,6 +151,7 @@ const GROUPS = [
 const ALL_TABS = [
   { id: "streamlit-report-page", label: "Streamlit Report Page", Icon: FileSpreadsheet, group: "reports" },
   { id: "top-management", label: "Delivery Note Page", Icon: FileSpreadsheet, group: "reports" },
+  { id: "area-managers", label: "Area Managers", Icon: FileSpreadsheet, group: "reports" },
   ...GROUPS.flatMap((group) =>
     group.tabs.map(([id, label, Icon]) => ({
       id,
@@ -3857,6 +3858,34 @@ function BranchWorkspace({
    - Staff operations are NOT touched
 ========================================================= */
 
+function AreaManagersWorkspace({date}) {
+  const [mode,setMode]=useState('login');
+  const [name,setName]=useState(''); const [passcode,setPasscode]=useState(''); const [confirm,setConfirm]=useState('');
+  const [profile,setProfile]=useState(null); const [branches,setBranches]=useState([]); const [codes,setCodes]=useState([]);
+  const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [data,setData]=useState(null);
+  const [historical,setHistorical]=useState(null); const [historicalLoading,setHistoricalLoading]=useState(false);
+  const [range,setRange]=useState({start:date,end:date}); const [search,setSearch]=useState('');
+  async function api(action,body={}) {
+    const response=await fetch('/api/admin/bart/area-managers/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode,...body}),cache:'no-store'});
+    const result=await response.json(); if(!response.ok||!result.success) throw new Error(result.message||'Request failed'); return result;
+  }
+  async function run(fn) {setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
+  async function openSetup(edit=false) {await run(async()=>{const result=await api('directory',{passcode:edit?passcode:''});setBranches(result.branches);setCodes(edit?profile.codes:[]);setSearch('');setMode(edit?'edit':'register');});}
+  async function loadSnapshot() {setData(null);setHistorical(null);const result=await api('inventory',{date});setData(result);}
+  useEffect(()=>{if(profile&&mode==='report') run(loadSnapshot);},[date,profile,mode]);
+  async function submit(e) {e.preventDefault();await run(async()=>{if(mode==='register'&&passcode!==confirm)throw new Error('Passcodes do not match.');const result=await api(mode,{name,codes});setProfile(result.manager);setMode('report');setConfirm('');});}
+  async function loadHistorical(){setHistoricalLoading(true);setError('');try{setHistorical(await api('history',range));}catch(e){setError(e.message);}finally{setHistoricalLoading(false);}}
+  function logout(){setProfile(null);setPasscode('');setConfirm('');setName('');setCodes([]);setData(null);setHistorical(null);setMode('login');setError('');}
+  return <div className="srp-page"><div className="srp-heading"><div><span className="srp-eyebrow">BART / AREA MANAGERS</span><h2>{profile?profile.name:'Area Managers'}</h2><p>Assigned branch reporting workspace</p></div></div>
+    {error&&<div role="alert" className="srp-warning">{error}</div>}
+    {mode==='report'?<><div className="srp-range-form"><button disabled={busy||historicalLoading} onClick={()=>openSetup(true)}>Edit Assigned Branches</button><button disabled={busy||historicalLoading} onClick={()=>run(loadSnapshot)}>Refresh Report</button><button disabled={busy||historicalLoading} onClick={logout}>Logout</button></div>{busy?<p>Loading assigned branches…</p>:data?<StreamlitReportPage key={profile.id+profile.codes.join(',')} data={data} date={date} historical={historical} historicalLoading={historicalLoading} range={range} setRange={setRange} loadHistorical={loadHistorical}/>:null}</>:<form className="srp-panel" onSubmit={submit}>
+      <h3>{mode==='login'?'Manager login':mode==='register'?'First-time registration':'Edit assigned branches'}</h3>
+      <div className="srp-range-form">{mode==='register'&&<label>Full name<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>}{mode!=='edit'&&<label>Passcode<input type="password" required maxLength={128} minLength={mode==='register'?8:1} autoComplete={mode==='register'?'new-password':'current-password'} value={passcode} onChange={e=>setPasscode(e.target.value)}/></label>}{mode==='register'&&<label>Confirm passcode<input type="password" required value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}</div>
+      {mode!=='login'&&<><p>{codes.length} branches selected</p><div className="srp-range-form"><label>Search branches<input value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div style={{display:'grid',gap:10,maxHeight:360,overflow:'auto',margin:'16px 0'}}>{branches.filter(b=>`${b.code} ${b.name}`.toLowerCase().includes(search.toLowerCase())).map(b=><label key={b.code} style={{opacity:b.taken ? 0.55 : 1}}><input type="checkbox" disabled={busy||b.taken} checked={codes.includes(b.code)} onChange={e=>setCodes(old=>e.target.checked?[...old,b.code]:old.filter(c=>c!==b.code))}/> {b.code} – {b.name}{b.taken?' (Already assigned)':''}</label>)}</div></>}
+      <div className="srp-range-form"><button type="submit" disabled={busy||(mode!=='login'&&!codes.length)}>{busy?'Please wait…':mode==='login'?'Login':'Save assignments'}</button>{mode==='login'?<button type="button" disabled={busy} onClick={()=>openSetup()}>New registration</button>:<button type="button" disabled={busy} onClick={()=>setMode(profile?'report':'login')}>Cancel</button>}</div>
+    </form>}</div>;
+}
+
 export default function BartAdminPortal({
   onBack,
 }) {
@@ -4322,6 +4351,9 @@ export default function BartAdminPortal({
       );
     }
 
+    else if (tab === "area-managers") {
+      body = <AreaManagersWorkspace date={date}/>;
+    }
     else if (tab === "streamlit-report-page") {
       body = (
         <StreamlitReportPage
@@ -4520,6 +4552,9 @@ export default function BartAdminPortal({
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>
 
+        <button type="button" className={`bart-featured-report ${tab === "area-managers" ? "active" : ""}`} onClick={() => choose("area-managers", "reports")}>
+          <span className="bart-featured-icon"><FileSpreadsheet size={19}/></span><span className="bart-featured-copy"><strong>Area Managers</strong><small>BART · Assigned branches</small></span><ArrowUpRight size={16}/>
+        </button>
         <nav>
 
           {GROUPS.map(
