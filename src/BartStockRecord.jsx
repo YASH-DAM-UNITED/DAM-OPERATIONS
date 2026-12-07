@@ -1,3 +1,4 @@
+import {StaffSuccess} from "./StaffFeedback";
 import {createPortal} from "react-dom";
 import { enqueueStock } from "./pwa/offlineQueue.js";
 import {
@@ -1366,36 +1367,11 @@ export default function BartStockRecord({
      SUCCESS RETURN
   ========================================================== */
 
-  useEffect(() => {
-    if (
-      !success
-    ) {
-      return;
-    }
-
-
-    const timer =
-      setTimeout(
-        () => {
-          onBack?.();
-        },
-        5000
-      );
-
-
-    return () =>
-      clearTimeout(
-        timer
-      );
-  }, [
-    success,
-    onBack,
-  ]);
-
-
   /* ==========================================================
      LOADING
   ========================================================== */
+
+  if(success) return <StaffSuccess onContinue={()=>{setSuccess(null);onBack?.();}}/>;
 
   if (
     loading &&
@@ -2288,134 +2264,7 @@ export default function BartStockRecord({
       ===================================================== */}
 
       <AnimatePresence>
-        {success && createPortal( 
-          <motion.div
-            className="bsr-success-overlay"
-            initial={{
-              opacity:
-                0,
-            }}
-            animate={{
-              opacity:
-                1,
-            }}
-          >
-            <motion.div
-              className="bsr-success-card"
-              initial={{
-                opacity:
-                  0,
 
-                scale:
-                  0.8,
-
-                y:
-                  40,
-              }}
-              animate={{
-                opacity:
-                  1,
-
-                scale:
-                  1,
-
-                y:
-                  0,
-              }}
-              transition={{
-                type:
-                  "spring",
-
-                stiffness:
-                  220,
-
-                damping:
-                  18,
-              }}
-            >
-              <motion.div
-                className="bsr-success-check"
-                initial={{
-                  scale:
-                    0,
-                }}
-                animate={{
-                  scale:
-                    1,
-                }}
-                transition={{
-                  delay:
-                    0.15,
-
-                  type:
-                    "spring",
-                }}
-              >
-                <Check
-                  size={48}
-                />
-              </motion.div>
-
-
-              <span>
-                STOCK COMMITTED
-              </span>
-
-              <h1>
-                Submitted
-              </h1>
-
-              <p>
-                Stock saved successfully.
-              </p>
-
-
-              <div className="bsr-success-info">
-                <div>
-                  <small>
-                    TRANSACTION
-                  </small>
-
-                  <strong>
-                    {
-                      success.transactionId
-                    }
-                  </strong>
-                </div>
-
-                <div>
-                  <small>
-                    MODE
-                  </small>
-
-                  <strong>
-                    {labelMode(
-                      success.mode
-                    )}
-                  </strong>
-                </div>
-
-                <div>
-                  <small>
-                    DATE
-                  </small>
-
-                  <strong>
-                    {
-                      success.date
-                    }
-                  </strong>
-                </div>
-              </div>
-
-
-              <div className="bsr-returning">
-                Returning to Staff Dashboard…
-              </div>
-
-            </motion.div>
-          </motion.div>
-        , document.body)}
       </AnimatePresence>
 
     </div>

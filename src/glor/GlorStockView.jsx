@@ -1,4 +1,4 @@
-import StaffStockTable from "../StaffStockTable";
+import StockFilters,{datesFor,matchStock,exportStock} from "../StaffStockTable";
 import React, {
   useCallback,
   useEffect,
@@ -904,6 +904,7 @@ export default function GlorStockView({
 
 
   const [bakery,setBakery]=useState([]);
+  const [filters,setFilters]=useState({});
   const [
     weekly,
     setWeekly,
@@ -1103,169 +1104,10 @@ export default function GlorStockView({
      ALL RAW ROWS
   ========================================================== */
 
-  const allRawRows =
-    useMemo(
-      () => [
-        ...daily,
-        ...weekly,
-      ],
-
-      [
-        daily,
-        weekly,
-      ]
-    );
-
-
-  /* ==========================================================
-     ALL GOOGLE SHEET DATES
-
-     EVERY DATE.
-     NO DATE SELECTOR.
-  ========================================================== */
-
-  const dateColumns =
-    useMemo(
-      () =>
-        getDateColumns(
-          allRawRows
-        ),
-
-      [
-        allRawRows,
-      ]
-    );
-
-
-  /* ==========================================================
-     CURRENT MODE ROWS
-  ========================================================== */
-
-  const currentRows =
-    useMemo(
-      () => {
-
-        if (
-          mode ===
-          "weekly"
-        ) {
-          return weekly.map(
-            (row) => ({
-              ...row,
-
-              __section:
-                "WEEKLY",
-            })
-          );
-        }
-
-
-        if (
-          mode ===
-          "all"
-        ) {
-          return [
-            ...daily.map(
-              (row) => ({
-                ...row,
-
-                __section:
-                  "DAILY",
-              })
-            ),
-
-            ...weekly.map(
-              (row) => ({
-                ...row,
-
-                __section:
-                  "WEEKLY",
-              })
-            ),
-          ];
-        }
-
-
-        return daily.map(
-          (row) => ({
-            ...row,
-
-            __section:
-              "DAILY",
-          })
-        );
-      },
-
-      [
-        mode,
-        daily,
-        weekly,
-      ]
-    );
-
-
-  /* ==========================================================
-     SEARCH
-  ========================================================== */
-
-  const filteredRows =
-    useMemo(
-      () => {
-
-        const query =
-          search
-            .trim()
-            .toLowerCase();
-
-
-        if (!query) {
-          return currentRows;
-        }
-
-
-        return currentRows.filter(
-          (row) => {
-
-            const name =
-              getItemName(
-                row
-              ).toLowerCase();
-
-
-            const sku =
-              getSku(
-                row
-              ).toLowerCase();
-
-
-            const uom =
-              getUom(
-                row
-              ).toLowerCase();
-
-
-            return (
-              name.includes(
-                query
-              ) ||
-              sku.includes(
-                query
-              ) ||
-              uom.includes(
-                query
-              )
-            );
-          }
-        );
-      },
-
-      [
-        currentRows,
-        search,
-      ]
-    );
-
-
+  const currentRows=useMemo(()=>{const groups={daily,weekly,bakery};return (mode==='all'?['daily','weekly']:[mode]).flatMap(k=>(groups[k]||[]).map(r=>({...r,__section:k.toUpperCase()})));},[daily,weekly,bakery,mode]);
+  const dateColumns=useMemo(()=>datesFor(currentRows,filters),[currentRows,filters]);
+  const getField=(r,k)=>k==='Item'?getItemName(r):k==='SKU'?getSku(r):getUom(r);
+  const filteredRows=currentRows.filter(r=>[getItemName(r),getSku(r),getUom(r)].some(v=>v.toLowerCase().includes(search.trim().toLowerCase()))&&matchStock(r,filters,dateColumns,getField));
   /* ==========================================================
      SUMMARY
   ========================================================== */
@@ -1645,6 +1487,833 @@ export default function GlorStockView({
           CONTROLS
       ====================================================== */}
 
-      <StaffStockTable stock={{daily,weekly,bakery}} branch={branchCode}/></div>
+      <section className="msv-controls msv-controls-all-dates">
+
+
+        {/* ====================================================
+            DAILY / WEEKLY / ALL
+        ==================================================== */}
+
+        <div className="msv-mode-tabs">
+
+          {[
+            [
+              "daily",
+              "DAILY",
+            ],
+
+            [
+              "weekly",
+              "WEEKLY",
+            ],
+
+            ["bakery","BAKERY"],
+            [
+              "all",
+              "ALL",
+            ],
+          ].map(
+            ([
+              value,
+              label,
+            ]) => (
+
+              <button
+                type="button"
+
+                key={
+                  value
+                }
+
+                className={
+                  mode ===
+                  value
+                    ? "active"
+                    : ""
+                }
+
+                onClick={() =>
+                  setMode(
+                    value
+                  )
+                }
+              >
+
+                {label}
+
+              </button>
+
+            )
+          )}
+
+        </div>
+
+
+        <div className="msv-control-right">
+
+
+          {/* ==================================================
+              DATE COUNT
+          ================================================== */}
+
+          <div className="msv-all-date-indicator">
+
+            <Database
+              size={16}
+            />
+
+
+            <div>
+
+              <small>
+                STOCK HISTORY
+              </small>
+
+
+              <strong>
+
+                {dateColumns.length}
+
+                {" "}
+
+                DATE
+                {dateColumns.length ===
+                1
+                  ? ""
+                  : "S"}
+
+              </strong>
+
+            </div>
+
+          </div>
+
+
+          {/* ==================================================
+              REFRESH
+          ================================================== */}
+
+          <button
+            type="button"
+
+            className="msv-refresh"
+
+            disabled={
+              refreshing
+            }
+
+            onClick={() =>
+              loadStock(
+                true
+              )
+            }
+          >
+
+            <RefreshCcw
+              size={16}
+
+              className={
+                refreshing
+                  ? "msv-spin"
+                  : ""
+              }
+            />
+
+
+            {refreshing
+              ? "REFRESHING"
+              : "REFRESH"}
+
+          </button>
+
+        </div>
+
+      </section>
+
+
+      {/* ======================================================
+          SUMMARY
+      ====================================================== */}
+
+      <StockFilters f={filters} set={setFilters} onClear={()=>{setSearch("");setMode("all");}} download={()=>exportStock(filteredRows,dateColumns,branchCode,getField)}/>
+      <section className="msv-summary">
+
+
+        <SummaryCard
+          icon={
+            <Boxes
+              size={19}
+            />
+          }
+
+          label="VISIBLE ITEMS"
+
+          value={
+            summary.items
+          }
+        />
+
+
+        <SummaryCard
+          icon={
+            <Database
+              size={19}
+            />
+          }
+
+          label="STOCK DATES"
+
+          value={
+            summary.dates
+          }
+        />
+
+
+        <SummaryCard
+          icon={
+            <PackageCheck
+              size={19}
+            />
+          }
+
+          label="RECORDED CELLS"
+
+          value={
+            summary.recorded
+          }
+        />
+
+
+        <SummaryCard
+          icon={
+            <RefreshCcw
+              size={19}
+            />
+          }
+
+          label="LAST SYNC"
+
+          value={
+            formatSyncTime(
+              syncedAt
+            )
+          }
+
+          small
+        />
+
+      </section>
+
+
+      {/* ======================================================
+          DATABASE
+      ====================================================== */}
+
+      <section className="msv-database">
+
+
+        {/* ====================================================
+            DATABASE HEADER
+        ==================================================== */}
+
+        <div className="msv-database-head">
+
+          <div>
+
+            <span>
+              COMPLETE STOCK HISTORY
+            </span>
+
+
+            <strong>
+
+              {mode.toUpperCase()}
+
+              {" "}
+
+              INVENTORY
+
+              {" • "}
+
+              {dateColumns.length}
+
+              {" "}
+
+              DATE
+              {dateColumns.length ===
+              1
+                ? ""
+                : "S"}
+
+            </strong>
+
+          </div>
+
+
+          {/* ==================================================
+              SEARCH
+          ================================================== */}
+
+          <div className="msv-search">
+
+            <Search
+              size={17}
+            />
+
+
+            <input
+              value={
+                search
+              }
+
+              onChange={(
+                event
+              ) =>
+                setSearch(
+                  event
+                    .target
+                    .value
+                )
+              }
+
+              placeholder="Search item, SKU or UOM..."
+            />
+
+
+            {search && (
+
+              <button
+                type="button"
+
+                onClick={() =>
+                  setSearch("")
+                }
+              >
+
+                <X
+                  size={15}
+                />
+
+              </button>
+
+            )}
+
+          </div>
+
+        </div>
+
+
+        {/* ====================================================
+            TABLE
+        ==================================================== */}
+
+        {filteredRows.length >
+        0 ? (
+
+          <div className="msv-table-wrap msv-all-dates-table-wrap">
+
+
+            <table className="msv-table msv-all-dates-table">
+
+
+              {/* ==============================================
+                  HEADER
+              ============================================== */}
+
+              <thead>
+
+                <tr>
+
+
+                  {/* ==========================================
+                      TYPE
+                  ========================================== */}
+
+                  {mode ===
+                    "all" && (
+
+                    <th className="msv-section-col msv-sticky-type">
+
+                      TYPE
+
+                    </th>
+
+                  )}
+
+
+                  {/* ==========================================
+                      ITEM NAME
+                  ========================================== */}
+
+                  <th
+                    className={
+                      mode ===
+                      "all"
+                        ? "msv-item-col msv-sticky-item msv-sticky-item-with-type"
+                        : "msv-item-col msv-sticky-item"
+                    }
+                  >
+
+                    ITEM NAME
+
+                  </th>
+
+
+                  {/* ==========================================
+                      SKU
+                  ========================================== */}
+
+                  <th
+                    className={
+                      mode ===
+                      "all"
+                        ? "msv-sticky-sku msv-sticky-sku-with-type"
+                        : "msv-sticky-sku"
+                    }
+                  >
+
+                    SKU
+
+                  </th>
+
+
+                  {/* ==========================================
+                      EXACT GOOGLE SHEET HEADER
+                  ========================================== */}
+
+                  <th
+                    className={
+                      mode ===
+                      "all"
+                        ? "msv-sticky-uom msv-sticky-uom-with-type"
+                        : "msv-sticky-uom"
+                    }
+                  >
+
+                    DATE-&gt; UOM
+
+                  </th>
+
+
+                  {/* ==========================================
+                      ALL STOCK DATES
+                  ========================================== */}
+
+                  {dateColumns.map(
+                    (
+                      date,
+                      index
+                    ) => (
+
+                      <th
+                        key={
+                          date
+                        }
+
+                        className="msv-date-column-head"
+
+                        title={
+                          date
+                        }
+                      >
+
+                        <span>
+
+                          {prettyDate(
+                            date
+                          )}
+
+                        </span>
+
+
+                        <small>
+
+                          {date}
+
+                        </small>
+
+                      </th>
+
+                    )
+                  )}
+
+
+                  {/* ==========================================
+                      TOTAL
+                  ========================================== */}
+
+                  <th className="msv-total-head msv-total-final">
+
+                    TOTAL
+
+                  </th>
+
+                </tr>
+
+              </thead>
+
+
+              {/* ==============================================
+                  BODY
+              ============================================== */}
+
+              <tbody>
+
+
+                <AnimatePresence
+                  mode="popLayout"
+                >
+
+                  {filteredRows.map(
+                    (
+                      row,
+                      index
+                    ) => {
+
+                      const name =
+                        getItemName(
+                          row
+                        );
+
+
+                      const sku =
+                        getSku(
+                          row
+                        );
+
+
+                      const uom =
+                        getUom(
+                          row
+                        );
+
+
+                      /*
+                       * Use our own calculated
+                       * total from ALL date
+                       * columns.
+                       */
+
+                      const total =
+                        calculateDateTotal(
+                          row,
+                          dateColumns
+                        );
+
+
+                      return (
+
+                        <motion.tr
+                          key={
+                            `${
+                              row.__section ||
+                              mode
+                            }-${
+                              sku ||
+                              "SKU"
+                            }-${
+                              name ||
+                              "ITEM"
+                            }-${index}`
+                          }
+
+                          initial={{
+                            opacity:
+                              0,
+
+                            y:
+                              7,
+                          }}
+
+                          animate={{
+                            opacity:
+                              1,
+
+                            y:
+                              0,
+                          }}
+
+                          transition={{
+                            delay:
+                              Math.min(
+                                index *
+                                  0.014,
+                                0.32
+                              ),
+                          }}
+                        >
+
+
+                          {/* ====================================
+                              TYPE
+                          ==================================== */}
+
+                          {mode ===
+                            "all" && (
+
+                            <td className="msv-section-cell msv-sticky-type">
+
+                              <span
+                                className={
+                                  row.__section ===
+                                  "WEEKLY"
+                                    ? "weekly"
+                                    : "daily"
+                                }
+                              >
+
+                                {
+                                  row.__section
+                                }
+
+                              </span>
+
+                            </td>
+
+                          )}
+
+
+                          {/* ====================================
+                              ITEM NAME
+                          ==================================== */}
+
+                          <td
+                            className={
+                              mode ===
+                              "all"
+                                ? "msv-item-cell msv-sticky-item msv-sticky-item-with-type"
+                                : "msv-item-cell msv-sticky-item"
+                            }
+                          >
+
+                            <div className="msv-item-icon">
+
+                              <Boxes
+                                size={15}
+                              />
+
+                            </div>
+
+
+                            <strong>
+
+                              {name ||
+                                "Unnamed Item"}
+
+                            </strong>
+
+                          </td>
+
+
+                          {/* ====================================
+                              SKU
+                          ==================================== */}
+
+                          <td
+                            className={
+                              mode ===
+                              "all"
+                                ? "msv-sku msv-sticky-sku msv-sticky-sku-with-type"
+                                : "msv-sku msv-sticky-sku"
+                            }
+                          >
+
+                            {sku ||
+                              "—"}
+
+                          </td>
+
+
+                          {/* ====================================
+                              DATE-> UOM
+                          ==================================== */}
+
+                          <td
+                            className={
+                              mode ===
+                              "all"
+                                ? "msv-uom msv-sticky-uom msv-sticky-uom-with-type"
+                                : "msv-uom msv-sticky-uom"
+                            }
+                          >
+
+                            {uom ||
+                              "—"}
+
+                          </td>
+
+
+                          {/* ====================================
+                              EVERY STOCK DATE
+                          ==================================== */}
+
+                          {dateColumns.map(
+                            (
+                              date
+                            ) => {
+
+                              const quantity =
+                                numberValue(
+                                  row?.[
+                                    date
+                                  ]
+                                );
+
+
+                              return (
+
+                                <td
+                                  key={
+                                    date
+                                  }
+
+                                  className="msv-qty msv-date-qty"
+                                >
+
+                                  <span
+                                    className={
+                                      quantity >
+                                      0
+                                        ? "has-stock"
+                                        : "zero-stock"
+                                    }
+                                  >
+
+                                    {formatNumber(
+                                      quantity
+                                    )}
+
+                                  </span>
+
+                                </td>
+
+                              );
+                            }
+                          )}
+
+
+                          {/* ====================================
+                              TOTAL
+                          ==================================== */}
+
+                          <td className="msv-total msv-total-final">
+
+                            {formatNumber(
+                              total
+                            )}
+
+                          </td>
+
+                        </motion.tr>
+
+                      );
+                    }
+                  )}
+
+                </AnimatePresence>
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+        ) : (
+
+          <EmptyState
+            search={
+              search
+            }
+          />
+
+        )}
+
+
+        {/* ====================================================
+            DATABASE FOOTER
+        ==================================================== */}
+
+        <div className="msv-database-footer">
+
+
+          <div>
+
+            <span
+              className={
+                `msv-live-dot ${
+                  connected
+                    ? "online"
+                    : ""
+                }`
+              }
+            />
+
+
+            {connected
+              ? "GOOGLE SHEETS CONNECTED"
+              : "DATABASE DISCONNECTED"}
+
+          </div>
+
+
+          <div>
+
+            <strong>
+
+              {
+                filteredRows.length
+              }
+
+            </strong>
+
+            {" "}ITEMS
+
+
+            <span className="msv-footer-divider">
+
+              /
+
+            </span>
+
+
+            <strong>
+
+              {
+                dateColumns.length
+              }
+
+            </strong>
+
+            {" "}DATES
+
+
+            <span className="msv-footer-divider">
+
+              /
+
+            </span>
+
+
+            ALL-DATE QTY{" "}
+
+
+            <strong>
+
+              {formatNumber(
+                summary.quantity
+              )}
+
+            </strong>
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <div className="msv-bottom-space" />
+
+    </div>
   );
 }

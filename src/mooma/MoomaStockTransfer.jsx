@@ -1,3 +1,4 @@
+import {StaffSuccess,TransferHistory} from "../StaffFeedback";
 import {createPortal} from "react-dom";
 import {
   useEffect,
@@ -1960,6 +1961,7 @@ export default function MoomaStockTransfer({
   ========================================================== */
 
   async function loadHistory() {
+    setMessage(null);
 
     if (!branchCode) {
       return;
@@ -2286,6 +2288,8 @@ export default function MoomaStockTransfer({
      INITIAL LOADING
   ========================================================== */
 
+  if(success) return <StaffSuccess transfer onContinue={()=>{setSuccess(null);window.scrollTo(0,0);}}/>;
+  if(showHistory) return <TransferHistory rows={history} loading={historyLoading} error={message?.type==='error'?message.text:''} onBack={()=>{setShowHistory(false);window.scrollTo(0,0);}} onRefresh={loadHistory}/>;
   if (
     loading &&
     !data
@@ -3790,50 +3794,7 @@ export default function MoomaStockTransfer({
 
       <AnimatePresence>
 
-        {success && createPortal( 
 
-          <TransferSuccess
-            transfer={
-              success
-            }
-
-            origin={{
-              code:
-                branchCode,
-
-              name:
-                branchName,
-            }}
-
-            destination={
-              destinationBranch ||
-              {
-                code:
-                  success
-                    ?.destination ||
-                  "DEST",
-              }
-            }
-
-            onClose={() => {
-
-              setSuccess(
-                null
-              );
-
-
-              window.scrollTo({
-                top:
-                  0,
-
-                behavior:
-                  "smooth",
-              });
-
-            }}
-          />
-
-        , document.body)}
 
       </AnimatePresence>
 

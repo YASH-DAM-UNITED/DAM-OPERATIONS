@@ -1,3 +1,4 @@
+import {StaffSuccess,TransferHistory} from "./StaffFeedback";
 import {createPortal} from "react-dom";
 import {
   useEffect,
@@ -693,6 +694,7 @@ export default function BartStockTransfer({
   ========================================================== */
 
   async function loadHistory() {
+    setMessage(null);
     if (
       !branch?.code
     ) {
@@ -1297,6 +1299,8 @@ export default function BartStockTransfer({
      LOADING
   ========================================================== */
 
+  if(success) return <StaffSuccess transfer onContinue={()=>{setSuccess(null);window.scrollTo(0,0);}}/>;
+  if(showHistory) return <TransferHistory rows={history} loading={historyLoading} error={message?.type==='error'?message.text:''} onBack={()=>{setShowHistory(false);window.scrollTo(0,0);}} onRefresh={loadHistory}/>;
   if (
     loading &&
     !data
@@ -2340,24 +2344,7 @@ export default function BartStockTransfer({
 
 
       <AnimatePresence>
-        {success && createPortal( 
-          <SuccessModal
-            transfer={
-              success
-            }
-            onClose={() => {
-              setSuccess(
-                null
-              );
 
-              window.scrollTo({
-                top: 0,
-                behavior:
-                  "smooth",
-              });
-            }}
-          />
-        , document.body)}
       </AnimatePresence>
 
     </div>
