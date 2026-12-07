@@ -1,4 +1,4 @@
-import StockFilters,{datesFor,matchStock,exportStock} from "../StaffStockTable";
+import StockFilters,{datesFor,matchStock,exportStock,recentDates,isFullHistory,RECENT_DATES} from "../StaffStockTable";
 import React, {
   useCallback,
   useEffect,
@@ -498,30 +498,6 @@ function getDateColumns(
 }
 
 
-/* ============================================================
-   ROW TOTAL ACROSS ALL DATES
-============================================================ */
-
-function calculateDateTotal(
-  row,
-  dateColumns
-) {
-  let total = 0;
-
-
-  for (
-    const date of
-    dateColumns
-  ) {
-    total +=
-      numberValue(
-        row?.[date]
-      );
-  }
-
-
-  return total;
-}
 
 
 /* ============================================================
@@ -1105,7 +1081,8 @@ export default function MoomaStockView({
   ========================================================== */
 
   const currentRows=useMemo(()=>{const groups={daily,weekly,bakery};return (mode==='all'?['daily','weekly']:[mode]).flatMap(k=>(groups[k]||[]).map(r=>({...r,__section:k.toUpperCase()})));},[daily,weekly,bakery,mode]);
-  const dateColumns=useMemo(()=>datesFor(currentRows,filters),[currentRows,filters]);
+  const allDateColumns=useMemo(()=>datesFor(currentRows,filters),[currentRows,filters]);
+  const dateColumns=useMemo(()=>recentDates(allDateColumns,filters),[allDateColumns,filters]);
   const getField=(r,k)=>k==='Item'?getItemName(r):k==='SKU'?getSku(r):getUom(r);
   const filteredRows=currentRows.filter(r=>[getItemName(r),getSku(r),getUom(r)].some(v=>v.toLowerCase().includes(search.trim().toLowerCase()))&&matchStock(r,filters,dateColumns,getField));
   /* ==========================================================
@@ -1565,24 +1542,10 @@ export default function MoomaStockView({
 
             <div>
 
-              <small>
-                STOCK HISTORY
-              </small>
+              <small>SHOWING</small>
 
 
-              <strong>
-
-                {dateColumns.length}
-
-                {" "}
-
-                DATE
-                {dateColumns.length ===
-                1
-                  ? ""
-                  : "S"}
-
-              </strong>
+              <strong>{dateColumns.length}{" OF "}{allDateColumns.length}{" DATES"}</strong>
 
             </div>
 
@@ -1635,7 +1598,7 @@ export default function MoomaStockView({
           SUMMARY
       ====================================================== */}
 
-      <StockFilters f={filters} set={setFilters} onClear={()=>{setSearch("");setMode("all");}} download={()=>exportStock(filteredRows,dateColumns,branchCode,getField)}/>
+      <StockFilters f={filters} set={setFilters} totalDates={allDateColumns.length} onClear={()=>{setSearch("");setMode("all");}} download={()=>exportStock(filteredRows,allDateColumns,branchCode,getField)}/>
       <section className="msv-summary">
 
 
@@ -1661,11 +1624,9 @@ export default function MoomaStockView({
             />
           }
 
-          label="STOCK DATES"
+          label="DATES SHOWN"
 
-          value={
-            summary.dates
-          }
+          value={`${summary.dates} / ${allDateColumns.length}`}
         />
 
 
@@ -1676,11 +1637,11 @@ export default function MoomaStockView({
             />
           }
 
-          label="RECORDED CELLS"
+          label="LATEST STOCK"
 
-          value={
-            summary.recorded
-          }
+          value={dateColumns[0] ? prettyDate(dateColumns[0]) : "—"}
+
+          small
         />
 
 
@@ -1721,7 +1682,7 @@ export default function MoomaStockView({
           <div>
 
             <span>
-              COMPLETE STOCK HISTORY
+              LATEST STOCK FIRST
             </span>
 
 
@@ -1910,7 +1871,7 @@ export default function MoomaStockView({
                           date
                         }
 
-                        className="msv-date-column-head"
+                        className={`msv-date-column-head ${index === 0 ? "is-latest" : ""}`}
 
                         title={
                           date
@@ -1936,17 +1897,6 @@ export default function MoomaStockView({
 
                     )
                   )}
-
-
-                  {/* ==========================================
-                      TOTAL
-                  ========================================== */}
-
-                  <th className="msv-total-head msv-total-final">
-
-                    TOTAL
-
-                  </th>
 
                 </tr>
 
@@ -1985,19 +1935,6 @@ export default function MoomaStockView({
                       const uom =
                         getUom(
                           row
-                        );
-
-
-                      /*
-                       * Use our own calculated
-                       * total from ALL date
-                       * columns.
-                       */
-
-                      const total =
-                        calculateDateTotal(
-                          row,
-                          dateColumns
                         );
 
 
@@ -2149,7 +2086,7 @@ export default function MoomaStockView({
 
                           {dateColumns.map(
                             (
-                              date
+                              date, dateIndex
                             ) => {
 
                               const quantity =
@@ -2167,7 +2104,7 @@ export default function MoomaStockView({
                                     date
                                   }
 
-                                  className="msv-qty msv-date-qty"
+                                  className={`msv-qty msv-date-qty ${dateIndex === 0 ? "is-latest" : ""}`}
                                 >
 
                                   <span
@@ -2190,19 +2127,6 @@ export default function MoomaStockView({
                               );
                             }
                           )}
-
-
-                          {/* ====================================
-                              TOTAL
-                          ==================================== */}
-
-                          <td className="msv-total msv-total-final">
-
-                            {formatNumber(
-                              total
-                            )}
-
-                          </td>
 
                         </motion.tr>
 
@@ -2228,6 +2152,22 @@ export default function MoomaStockView({
 
         )}
 
+
+        {!isFullHistory(filters) && allDateColumns.length > RECENT_DATES && (
+          <div className="dsv-window">
+            <span>
+              Showing the <strong>latest {dateColumns.length}</strong> of{" "}
+              <strong>{allDateColumns.length}</strong> stock dates. Older history is hidden.
+            </span>
+            <button
+              type="button"
+              className="dsv-btn dsv-btn-ghost"
+              onClick={() => setFilters((x) => ({ ...x, allDates: true }))}
+            >
+              Show all dates
+            </button>
+          </div>
+        )}
 
         {/* ====================================================
             DATABASE FOOTER
@@ -2285,25 +2225,6 @@ export default function MoomaStockView({
             </strong>
 
             {" "}DATES
-
-
-            <span className="msv-footer-divider">
-
-              /
-
-            </span>
-
-
-            ALL-DATE QTY{" "}
-
-
-            <strong>
-
-              {formatNumber(
-                summary.quantity
-              )}
-
-            </strong>
 
           </div>
 

@@ -1,0 +1,257 @@
+/* ==========================================================================
+   DAM — Modern stock view (shared by BART, GLOR and MOOMA)
+   • equal-size, well-placed buttons
+   • latest stock first (older dates are hidden until asked for)
+   • no TOTAL column
+   Selectors are doubled (.x.x) so they win over the older brand stylesheets.
+   ========================================================================== */
+
+.dsv-filters.dsv-filters,
+.msv-page,
+.dam-stock-view {
+  --dsv-accent: #0e7490;
+  --dsv-accent-2: #0891b2;
+  --dsv-ink: #14283b;
+  --dsv-muted: #64788b;
+  --dsv-card: #ffffff;
+  --dsv-soft: #f3f7fa;
+  --dsv-line: #dbe5ec;
+  --dsv-ok: #0f9d6b;
+  --dsv-ok-bg: #e4f7ef;
+  --dsv-zero: #8a9aa8;
+  --dsv-btn-h: 44px;
+  --dsv-btn-w: 164px;
+}
+.msv-page {
+  --dsv-accent: var(--msv-red, #d52b3f);
+  --dsv-accent-2: var(--msv-red-bright, #ef3340);
+  --dsv-ink: var(--msv-text, #171719);
+  --dsv-muted: var(--msv-muted, #7b7c82);
+  --dsv-card: var(--msv-panel, #fff);
+  --dsv-soft: var(--msv-panel-2, #f6f6f5);
+  --dsv-line: var(--msv-border, rgba(20, 20, 20, .09));
+  --dsv-ok: #19b37a;
+  --dsv-ok-bg: rgba(25, 179, 122, .13);
+  --dsv-zero: var(--msv-muted, #8a8a90);
+}
+@media (prefers-color-scheme: dark) {
+  .dsv-filters.dsv-filters,
+  .dam-stock-view {
+    --dsv-ink: #e8f1f8;
+    --dsv-muted: #93a8b8;
+    --dsv-card: #12202d;
+    --dsv-soft: #182a39;
+    --dsv-line: #26394a;
+    --dsv-ok: #34d399;
+    --dsv-ok-bg: rgba(52, 211, 153, .14);
+  }
+}
+
+/* ---------- Buttons: one size, one shape ---------- */
+.dsv-btn.dsv-btn,
+.msv-page .msv-refresh.msv-refresh,
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--dsv-btn-h);
+  min-height: var(--dsv-btn-h);
+  width: var(--dsv-btn-w);
+  min-width: var(--dsv-btn-w);
+  padding: 0 16px;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease, background .16s ease, border-color .16s ease;
+}
+.dsv-btn.dsv-btn-solid,
+.msv-page .msv-refresh.msv-refresh,
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn.is-primary {
+  color: #fff;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, var(--dsv-accent), var(--dsv-accent-2));
+  box-shadow: 0 8px 20px -8px var(--dsv-accent);
+}
+.dsv-btn.dsv-btn-ghost,
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn.is-ghost {
+  color: var(--dsv-ink);
+  background: var(--dsv-card);
+  border: 1px solid var(--dsv-line);
+  box-shadow: 0 1px 2px rgba(10, 30, 50, .05);
+}
+.dsv-btn:hover:not(:disabled),
+.msv-page .msv-refresh:hover:not(:disabled),
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+.dsv-btn.dsv-btn-solid:hover,
+.msv-page .msv-refresh:hover:not(:disabled) { box-shadow: 0 12px 24px -8px var(--dsv-accent); }
+.dsv-btn.dsv-btn-ghost:hover,
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn.is-ghost:hover { border-color: var(--dsv-accent); color: var(--dsv-accent); }
+.dsv-btn:active,
+.msv-page .msv-refresh:active,
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn:active { transform: translateY(0) scale(.98); }
+.dsv-btn:focus-visible,
+.msv-page .msv-refresh:focus-visible,
+.dsv-seg button:focus-visible,
+.msv-mode-tabs button:focus-visible { outline: 2px solid var(--dsv-accent-2); outline-offset: 2px; }
+.dsv-btn:disabled,
+.msv-page .msv-refresh:disabled { opacity: .55; cursor: wait; transform: none; }
+
+/* ---------- Filter card ---------- */
+.dsv-filters.dsv-filters {
+  margin: 18px 0;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--dsv-line);
+  border-radius: 22px;
+  background: linear-gradient(180deg, var(--dsv-card), var(--dsv-soft));
+  color: var(--dsv-ink);
+  box-shadow: 0 14px 34px -22px rgba(10, 40, 60, .35);
+}
+.dsv-filter-bar { display: flex; align-items: center; gap: 14px 18px; flex-wrap: wrap; margin-bottom: 16px; }
+.dsv-filter-title { display: flex; align-items: center; gap: 12px; margin-right: auto; min-width: 190px; }
+.dsv-filter-icon {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; color: #fff;
+  background: linear-gradient(135deg, var(--dsv-accent), var(--dsv-accent-2));
+  box-shadow: 0 8px 18px -8px var(--dsv-accent);
+}
+.dsv-filter-title strong { display: block; font-size: 15px; letter-spacing: -.01em; color: var(--dsv-ink); }
+.dsv-filter-title small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dsv-muted); }
+.dsv-btn-row { display: flex; gap: 10px; }
+
+/* segmented control (Latest / All dates) */
+.dsv-seg {
+  display: inline-flex; padding: 4px; gap: 4px; border: 1px solid var(--dsv-line); border-radius: 15px; background: var(--dsv-soft);
+}
+.dsv-seg button {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 36px; min-width: 150px; padding: 0 14px; border: 0; border-radius: 11px; background: transparent;
+  color: var(--dsv-muted); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; transition: .18s;
+}
+.dsv-seg button:hover { color: var(--dsv-ink); }
+.dsv-seg button.on {
+  color: var(--dsv-accent); background: var(--dsv-card);
+  box-shadow: 0 2px 8px rgba(10, 30, 50, .12), inset 0 0 0 1px var(--dsv-line);
+}
+
+.dsv-filters .dsv-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.dsv-filters .dsv-filter-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--dsv-muted); }
+.dsv-filters .dsv-filter-grid input,
+.dsv-filters .dsv-filter-grid select {
+  box-sizing: border-box; width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--dsv-line); border-radius: 12px;
+  background: var(--dsv-card); color: var(--dsv-ink); font: inherit; font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0;
+}
+.dsv-filters .dsv-filter-grid input:focus,
+.dsv-filters .dsv-filter-grid select:focus { outline: 0; border-color: var(--dsv-accent-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsv-accent-2) 22%, transparent); }
+
+/* ---------- GLOR / MOOMA: mode tabs + controls row ---------- */
+.msv-page .msv-controls { gap: 14px; flex-wrap: wrap; }
+.msv-page .msv-mode-tabs.msv-mode-tabs {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 5px; border-radius: 16px;
+  min-width: min(100%, 420px);
+}
+.msv-page .msv-mode-tabs.msv-mode-tabs button {
+  min-width: 0; height: 38px; padding: 0 12px; border-radius: 12px; font-size: 11px; letter-spacing: .08em;
+}
+.msv-page .msv-mode-tabs.msv-mode-tabs button.active {
+  background: linear-gradient(135deg, var(--dsv-accent), var(--dsv-accent-2));
+  box-shadow: 0 8px 18px -8px var(--dsv-accent);
+}
+.msv-page .msv-control-right { gap: 12px; flex-wrap: wrap; }
+.msv-page .msv-refresh.msv-refresh { letter-spacing: .06em; }
+
+/* ---------- Table (all brands) ---------- */
+.msv-page .msv-total-head, .msv-page .msv-total, .msv-page .msv-total-final { display: none !important; }
+.msv-page .msv-database { border-radius: 22px; overflow: hidden; }
+.msv-page .msv-table-wrap { border-radius: 18px; scrollbar-width: thin; }
+.msv-page .msv-table thead th { backdrop-filter: blur(6px); }
+
+.msv-page .msv-date-column-head.is-latest span,
+.dsv-table thead th.is-latest { color: var(--dsv-accent); }
+.msv-page .msv-date-column-head.is-latest::after,
+.dsv-table thead th.is-latest::after {
+  content: 'LATEST'; display: inline-block; margin-top: 4px; padding: 2px 7px; border-radius: 999px; font-size: 8px; font-weight: 900;
+  letter-spacing: .12em; color: #fff; background: linear-gradient(135deg, var(--dsv-accent), var(--dsv-accent-2));
+}
+.msv-page .msv-date-column-head { text-align: center; }
+.msv-page .msv-date-qty { text-align: center; }
+.msv-page .msv-date-qty span {
+  display: inline-grid; place-items: center; min-width: 54px; height: 30px; padding: 0 10px; border-radius: 10px;
+  font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.msv-page .msv-date-qty span.has-stock { color: var(--dsv-ok); background: var(--dsv-ok-bg); }
+.msv-page .msv-date-qty span.zero-stock { color: var(--dsv-zero); background: transparent; font-weight: 600; opacity: .8; }
+.msv-page .msv-date-qty.is-latest span.has-stock { box-shadow: inset 0 0 0 1.5px var(--dsv-ok); }
+
+/* "show older dates" strip under the table */
+.dsv-window {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin: 12px 0 0; padding: 12px 16px; border: 1px dashed var(--dsv-line); border-radius: 16px; background: var(--dsv-soft);
+  color: var(--dsv-muted); font-size: 12.5px;
+}
+.dsv-window strong { color: var(--dsv-ink); }
+.dsv-window .dsv-btn { width: auto; min-width: var(--dsv-btn-w); }
+
+/* ---------- BART stock view ---------- */
+.dam-stock-view .dam-stock-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.dam-stock-view .dam-stock-source {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  color: var(--dsv-muted); background: var(--dsv-soft); border: 1px solid var(--dsv-line);
+}
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn { font-size: 12.5px; }
+.dam-stock-view .dam-stock-actions button.dam-stock-actions-btn.is-icon { width: var(--dsv-btn-h); min-width: var(--dsv-btn-h); padding: 0; }
+
+.dam-stock-view .dam-stock-section { margin-top: 18px; }
+.dam-stock-view .dam-stock-section-head strong {
+  padding: 6px 12px; border-radius: 999px; font-size: 11px; letter-spacing: .08em; color: var(--dsv-accent);
+  background: color-mix(in srgb, var(--dsv-accent) 10%, transparent);
+}
+.dam-stock-view .dam-stock-table-wrap { border: 1px solid var(--dsv-line); border-radius: 18px; background: var(--dsv-card); scrollbar-width: thin; }
+.dam-stock-view .dsv-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+.dam-stock-view .dsv-table thead th {
+  position: sticky; top: 0; z-index: 2; padding: 13px 14px; text-align: center; white-space: nowrap; font-size: 11px; font-weight: 800;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--dsv-muted); background: var(--dsv-soft); border-bottom: 1px solid var(--dsv-line);
+}
+.dam-stock-view .dsv-table thead th.is-text { text-align: left; }
+.dam-stock-view .dsv-table tbody td { padding: 11px 14px; text-align: center; border-bottom: 1px solid var(--dsv-line); color: var(--dsv-ink); font-variant-numeric: tabular-nums; }
+.dam-stock-view .dsv-table tbody td.is-text { text-align: left; font-weight: 600; }
+.dam-stock-view .dsv-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--dsv-soft) 55%, transparent); }
+.dam-stock-view .dsv-table tbody tr:hover td { background: color-mix(in srgb, var(--dsv-accent) 7%, transparent); }
+.dam-stock-view .dsv-table tbody tr:last-child td { border-bottom: 0; }
+.dam-stock-view .dsv-table td .dsv-pill {
+  display: inline-grid; place-items: center; min-width: 50px; height: 28px; padding: 0 10px; border-radius: 10px; font-weight: 800;
+}
+.dam-stock-view .dsv-table td .dsv-pill.has-stock { color: var(--dsv-ok); background: var(--dsv-ok-bg); }
+.dam-stock-view .dsv-table td .dsv-pill.zero-stock { color: var(--dsv-zero); font-weight: 600; }
+.dam-stock-view .dsv-table td.is-latest .dsv-pill.has-stock { box-shadow: inset 0 0 0 1.5px var(--dsv-ok); }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 720px) {
+  .dsv-btn-row { width: 100%; }
+  .dsv-btn-row .dsv-btn { flex: 1; width: auto; min-width: 0; }
+  .dsv-seg { width: 100%; }
+  .dsv-seg button { flex: 1; min-width: 0; padding: 0 8px; }
+  .msv-page .msv-control-right { width: 100%; }
+  .msv-page .msv-control-right .msv-refresh { flex: 1; width: auto; }
+  .dam-stock-view .dam-stock-actions { width: 100%; justify-content: stretch; }
+  .dam-stock-view .dam-stock-actions button.dam-stock-actions-btn:not(.is-icon) { flex: 1; width: auto; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsv-btn, .dsv-seg button { transition: none; }
+}
+
+/* toggle chip: hide items with no recent stock — same height as the buttons */
+.dsv-chip.dsv-chip {
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
+  border: 1px solid var(--dsv-line); border-radius: 999px; background: var(--dsv-card); color: var(--dsv-muted);
+  font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; transition: .18s;
+}
+.dsv-chip.dsv-chip:hover { color: var(--dsv-ink); border-color: var(--dsv-accent); }
+.dsv-chip.dsv-chip.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--dsv-accent), var(--dsv-accent-2)); }

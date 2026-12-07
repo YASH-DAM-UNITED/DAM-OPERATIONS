@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Camera, Check, CheckCircle2, ChevronDown, CircleAlert, ClipboardCheck, Clock3, CloudUpload, FilePlus2, FileText, Filter, Keyboard, Loader2, Moon, PackageCheck, Plus, RefreshCcw, Save, Search, ShieldCheck, Sun, Trash2, X } from "lucide-react";
 import "./BartDeliveryNotes.css";
+import DeliveryHistoryView from "./DeliveryHistoryView.jsx";
 
 const MAX_FILE_MB = 10;
 const quantityPattern = /^\s*\d+(?:[.,]\d+)?(?:\s*[a-zA-Z0-9.%/-]+){0,5}\s*$/;
@@ -400,7 +401,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
       window.setTimeout(()=>onBack?.(),3000);
     }catch(e){setError(e.message);setMessage('');}finally{setBusy(false);}
   }
-  if(showHistory)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-container"><header className="dnv2-header dam-dn-history-nav"><button className="dnv2-button subtle" onClick={()=>setShowHistory(false)}><ArrowLeft size={18}/> Back to entry</button><button className="dnv2-button primary" onClick={openHistory}>Refresh</button></header><section className="dam-history-hero"><Clock3 size={32}/><div><small>RECEIVING / DOCUMENT ARCHIVE</small><h1>History of Delivery Notes</h1><p>Latest submissions · Read-only records</p></div></section>{historyBusy?<p>Loading history…</p>:historyError?<p role="alert">{historyError}</p>:!serverHistory.length?<p>No delivery notes found.</p>:serverHistory.map(h=><details className="dnv2-panel" key={h.transactionId}><summary style={{cursor:'pointer'}}><strong>{h.deliveryNoteNo}</strong> · {h.deliveryDate} · {h.itemCount} items</summary><p>{h.branch} · {h.orderType} · {h.supplier}</p><p>Submitted by {h.submittedBy} · {h.date} · {h.transactionId} · {h.pageCount} pages</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{h.items}</pre>{h.ocr&&<details><summary>Original OCR text</summary><pre style={{whiteSpace:'pre-wrap'}}>{h.ocr}</pre></details>}</details>)}</div></main>;
+  if(showHistory)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-container"><DeliveryHistoryView branchLabel={`${branchCode} · ${branch?.name||branch?.BranchName||''}`.replace(/ · $/,'')} history={serverHistory} busy={historyBusy} error={historyError} onBack={()=>setShowHistory(false)} onRefresh={openHistory}/></div></main>;
   if(submitted)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-success"><CheckCircle2 size={76}/><h1>Delivery note submitted</h1><p>Saved as one verified transaction.</p><strong>{submitted.deliveryNoteNo}</strong>{submitted.transactionId&&<small>Transaction: {submitted.transactionId}</small>}<p>Returning to Staff Dashboard…</p></div></main>;
   return <main className={`dnv2 theme-${theme}`}>
     <div className="dnv2-orb dnv2-orb-a"/><div className="dnv2-orb dnv2-orb-b"/>

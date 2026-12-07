@@ -1,4 +1,4 @@
-import StockFilters,{datesFor,matchStock,exportStock} from "./StaffStockTable";
+import StockFilters,{datesFor,matchStock,exportStock,recentDates} from "./StaffStockTable";
 import {
   useCallback,
   useEffect,
@@ -550,7 +550,7 @@ function StockTable({
     );
   }
 
-  const columns = [...Object.keys(rows[0]).filter(k=>!datesFor([rows[0]]).includes(k)&&k!=="__section"),...dates];
+  const columns = [...Object.keys(rows[0]).filter(k=>!datesFor([rows[0]]).includes(k)&&k!=="__section"&&!/^\s*total\s*$/i.test(k)),...dates];
 
   return (
     <section className="dam-stock-section">
@@ -571,17 +571,21 @@ function StockTable({
       </div>
 
       <div className="dam-stock-table-wrap">
-        <table className="dam-stock-table">
+        <table className="dam-stock-table dsv-table">
           <thead>
             <tr>
               {columns.map(
-                (column) => (
-                  <th
-                    key={column}
-                  >
-                    {column}
-                  </th>
-                )
+                (column) => {
+                  const dateIdx = dates.indexOf(column);
+                  return (
+                    <th
+                      key={column}
+                      className={dateIdx === 0 ? "is-latest" : dateIdx < 0 ? "is-text" : ""}
+                    >
+                      {column}
+                    </th>
+                  );
+                }
               )}
             </tr>
           </thead>
@@ -598,13 +602,29 @@ function StockTable({
                   {columns.map(
                     (
                       column
-                    ) => (
-                      <td
-                        key={column}
-                      >
-                        {row[column]}
-                      </td>
-                    )
+                    ) => {
+                      const dateIdx = dates.indexOf(column);
+                      if (dateIdx < 0) {
+                        return (
+                          <td key={column} className="is-text">
+                            {row[column]}
+                          </td>
+                        );
+                      }
+                      const raw = row[column];
+                      const num = Number(raw);
+                      const has = raw !== "" && raw != null && Number.isFinite(num) && num > 0;
+                      return (
+                        <td
+                          key={column}
+                          className={dateIdx === 0 ? "is-latest" : ""}
+                        >
+                          <span className={`dsv-pill ${has ? "has-stock" : "zero-stock"}`}>
+                            {raw === "" || raw == null ? "—" : raw}
+                          </span>
+                        </td>
+                      );
+                    }
                   )}
                 </tr>
               )
@@ -2483,6 +2503,7 @@ export default function BartStaffDashboard({
 
                   <button
                     type="button"
+                    className="dam-stock-actions-btn is-primary"
                     disabled={
                       stockLoading
                     }
@@ -2504,12 +2525,15 @@ export default function BartStaffDashboard({
                     )}
 
                     {stockLoading
-                      ? "REFRESHING..."
-                      : "REFRESH STOCK"}
+                      ? "Refreshing…"
+                      : "Refresh stock"}
                   </button>
 
                   <button
                     type="button"
+                    className="dam-stock-actions-btn is-ghost is-icon"
+                    aria-label="Close stock view"
+                    title="Close"
                     onClick={() => {
                       setShowStockView(
                         false
@@ -2517,7 +2541,7 @@ export default function BartStaffDashboard({
                     }}
                   >
                     <X
-                      size={15}
+                      size={17}
                     />
                   </button>
                 </div>
@@ -2551,8 +2575,8 @@ export default function BartStaffDashboard({
                 </div>
               ) : stockData ? (
                 <>
-                  <StockFilters f={stockFilters} set={setStockFilters} category download={()=>{const groups=Object.keys(stockData).filter(k=>['daily','weekly','bakery'].includes(k)&&(stockFilters.category?stockFilters.category===k:k!=='bakery'));const rows=groups.flatMap(k=>(stockData[k]||[]).map(r=>({...r,__section:k})));const dates=datesFor(rows,stockFilters);exportStock(rows.filter(r=>matchStock(r,stockFilters,dates)),dates,branch?.code);}}/>
-                  {['daily','weekly','bakery'].filter(k=>stockFilters.category?stockFilters.category===k:k!=='bakery').map(k=>{const rows=stockData[k]||[];const dates=datesFor(rows,stockFilters);return <StockTable key={k} title={`${k.toUpperCase()} Items Stock`} rows={rows.filter(r=>matchStock(r,stockFilters,dates))} dates={dates}/>;})}
+                  <StockFilters f={stockFilters} set={setStockFilters} category totalDates={datesFor(['daily','weekly'].flatMap(k=>stockData[k]||[]))?.length||0} download={()=>{const groups=Object.keys(stockData).filter(k=>['daily','weekly','bakery'].includes(k)&&(stockFilters.category?stockFilters.category===k:k!=='bakery'));const rows=groups.flatMap(k=>(stockData[k]||[]).map(r=>({...r,__section:k})));const dates=datesFor(rows,stockFilters);exportStock(rows.filter(r=>matchStock(r,stockFilters,dates)),dates,branch?.code);}}/>
+                  {['daily','weekly','bakery'].filter(k=>stockFilters.category?stockFilters.category===k:k!=='bakery').map(k=>{const rows=stockData[k]||[];const dates=recentDates(datesFor(rows,stockFilters),stockFilters);return <StockTable key={k} title={`${k.toUpperCase()} Items Stock`} rows={rows.filter(r=>matchStock(r,stockFilters,dates))} dates={dates}/>;})}
                 </>
               ) : null}
             </motion.section>
