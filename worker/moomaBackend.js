@@ -511,10 +511,7 @@ function view(r) {
     (s === "daily" ? daily : weekly).push(o);
   }
 
-  return {
-    daily,
-    weekly,
-  };
+  return {daily,weekly,bakery:[...daily,...weekly].filter(r=>BAKERY.has(String(Object.entries(r).find(([k])=>k.trim().toUpperCase()==="SKU")?.[1]||"").trim()))};
 }
 
 /* ============================================================

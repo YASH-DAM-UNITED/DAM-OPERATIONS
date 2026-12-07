@@ -1,3 +1,4 @@
+import {createPortal} from "react-dom";
 import {
   useEffect,
   useMemo,
@@ -456,7 +457,7 @@ function HistoryPanel({
                   {transfer.status ||
                     "Pending"}
                 </span>
-              </motion.div>
+              <details style={{width:'100%',cursor:'pointer',gridColumn:'1 / -1'}}><summary>View transfer details</summary><p>{transfer.origin} → {transfer.destination}</p><p>{transfer.stockDate||transfer.updated_at||transfer.timestamp} · {transfer.status}</p><p>{transfer.reason}</p>{transfer.transferItems?.length?<ul>{transfer.transferItems.map((x,i)=><li key={i}>{x.sku||''} {x.name||x.item} — {x.qty??x.quantity} {x.uom||''}</li>)}</ul>:<><pre style={{whiteSpace:'pre-wrap'}}>{transfer.items}</pre><pre style={{whiteSpace:'pre-wrap'}}>{transfer.quantities}</pre><p>{transfer.itemUoms}</p></>}</details></motion.div>
             )
           )}
         </div>
@@ -707,7 +708,7 @@ export default function BartStockTransfer({
         await fetch(
           `${API.history}?branch=${encodeURIComponent(
             branch.code
-          )}&limit=10`,
+          )}&limit=50`,
           {
             cache:
               "no-store",
@@ -760,9 +761,7 @@ export default function BartStockTransfer({
     );
 
     if (
-      next &&
-      history.length ===
-        0
+      next
     ) {
       await loadHistory();
     }
@@ -2341,7 +2340,7 @@ export default function BartStockTransfer({
 
 
       <AnimatePresence>
-        {success && (
+        {success && createPortal( 
           <SuccessModal
             transfer={
               success
@@ -2358,7 +2357,7 @@ export default function BartStockTransfer({
               });
             }}
           />
-        )}
+        , document.body)}
       </AnimatePresence>
 
     </div>

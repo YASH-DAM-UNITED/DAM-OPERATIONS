@@ -9480,3 +9480,9 @@ footer {
 
 
 
+
+/* Staff viewport feedback and stock filters */
+.bsr-success-overlay,.bst-modal-overlay,.mst-modal-overlay,.glor-stock-success-overlay,.mooma-stock-success-overlay{position:fixed!important;inset:0!important;z-index:2147483000!important;display:flex!important;align-items:center!important;justify-content:center!important;overflow:auto!important;background:rgba(15,23,42,.65);padding:16px;box-sizing:border-box;}
+.staff-stock-filter{padding:16px;border:1px solid #94a3b8;border-radius:12px;margin:16px 0;}.staff-stock-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;}.staff-stock-controls label{display:flex;flex-direction:column;gap:4px;min-width:120px;flex:1;}.staff-stock-controls input,.staff-stock-controls select,.staff-stock-controls button{border:1px solid #94a3b8;border-radius:8px;padding:9px;background:#fff;color:#172033;min-width:0;}.staff-stock-controls button.staff-primary{background:#0d6efd;color:white;border-color:#0d6efd;}.staff-stock-grid{border-collapse:collapse;width:100%;white-space:nowrap;}.staff-stock-grid th,.staff-stock-grid td{padding:9px;border:1px solid #94a3b8;text-align:left;}.staff-stock-grid th{background:#e2e8f0;color:#172033;}
+
+.bsr-modal-overlay,.glor-stock-modal-overlay,.mooma-stock-modal-overlay{position:fixed!important;inset:0!important;z-index:2147483000!important;display:flex!important;align-items:center!important;justify-content:center!important;overflow:auto!important;}

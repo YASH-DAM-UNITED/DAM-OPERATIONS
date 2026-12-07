@@ -1620,6 +1620,8 @@ async function readTransfersGoogle(
   const reasonIndex = index('Reason');
   const statusIndex = index('Status');
   const timestampIndex = index('Timestamp');
+  const stockDateIndex=index('StockDate');
+  const uomIndex=index('ItemUOMs');
 
   if (
     idIndex === -1 ||
@@ -1656,6 +1658,8 @@ async function readTransfersGoogle(
         statusIndex >= 0
           ? String(row[statusIndex] || 'Pending').trim()
           : 'Pending',
+      stockDate:String(row[stockDateIndex]||''),
+      itemUoms:String(row[uomIndex]||''),
       timestamp:
         timestampIndex >= 0
           ? String(row[timestampIndex] || '')
@@ -2834,12 +2838,7 @@ function parseStockViewData(
   }
 
 
-  return {
-
-    daily,
-
-    weekly,
-  };
+  return {daily,weekly,bakery:[...daily,...weekly].filter(r=>BAKERY_SKUS.has(String(Object.entries(r).find(([k])=>k.trim().toUpperCase()==="SKU")?.[1]||"").trim()))};
 }
 
 
@@ -7715,7 +7714,7 @@ export default {
       }
 
 
-      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit)$/);
+      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history)$/);
       const deliveryBrand = deliveryRouteMatch?.[1] || null;
       const deliveryRoute = deliveryRouteMatch?.[2] || null;
       const deliveryEnv = deliveryRouteMatch ? dnGoogleEnv(env, deliveryBrand) : env;
@@ -7723,6 +7722,14 @@ export default {
          BART DELIVERY NOTES — AZURE AI VISION
       ====================================================== */
 
+      if (deliveryRoute === "history" && request.method === "GET") {
+        const code=String(url.searchParams.get("branch")||"").trim().toUpperCase();
+        const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
+        if(!branch)return jsonResponse({success:false,message:"Branch not found."},404);
+        let rows;
+        try { rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:L"); } catch(e) { if(/unable to parse range/i.test(String(e.message))) rows=[]; else throw e; }
+        return jsonResponse({success:true,history:rows.filter(r=>r[1]).reverse().map(r=>({date:r[0],transactionId:r[1],branch:r[2],deliveryNoteNo:r[3],deliveryDate:r[4],supplier:r[5],pageCount:r[6],itemCount:r[7],items:r[8],submittedBy:r[9],ocr:r[10],orderType:r[11]}))});
+      }
       if (deliveryRoute === "stock-master" && request.method === "GET") {
         const branchCode = String(url.searchParams.get("branch") || "").trim().toUpperCase();
         if (!branchCode) return jsonResponse({success:false,message:"Branch is required."},400);
@@ -7909,7 +7916,7 @@ export default {
           score:Number(x.score || 0),
           ocrText:String(x.ocrText || '')
         }));
-        const pageCount = Math.max(1, Number(body.pageCount || 1));
+        const pageCount = Math.max(0, Number(body.pageCount ?? 0));
         const itemsData = dnItemsCell(safeItems);
         const ocrRaw = Array.isArray(body.ocrPages) ? body.ocrPages.map((t,i)=>`PAGE ${i+1}\n${String(t||'')}`).join('\n\n') : '';
 

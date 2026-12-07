@@ -1,3 +1,4 @@
+import {createPortal} from "react-dom";
 import {
   useEffect,
   useMemo,
@@ -2321,7 +2322,7 @@ export default function MoomaStockRecord({
 
       <AnimatePresence>
 
-        {validation && (
+        {validation && createPortal(
 
           <motion.div
             className="mooma-stock-modal-overlay"
@@ -2500,7 +2501,7 @@ export default function MoomaStockRecord({
 
           </motion.div>
 
-        )}
+        , document.body)}
 
       </AnimatePresence>
 
@@ -2511,7 +2512,7 @@ export default function MoomaStockRecord({
 
       <AnimatePresence>
 
-        {success && (
+        {success && createPortal( 
 
           <motion.div
             className="mooma-stock-success-overlay"
@@ -2731,7 +2732,7 @@ export default function MoomaStockRecord({
 
           </motion.div>
 
-        )}
+        , document.body)}
 
       </AnimatePresence>
 

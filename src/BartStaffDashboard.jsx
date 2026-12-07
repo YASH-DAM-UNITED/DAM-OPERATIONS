@@ -1,3 +1,4 @@
+import StaffStockTable from "./StaffStockTable";
 import {
   useCallback,
   useEffect,
@@ -2551,19 +2552,7 @@ export default function BartStaffDashboard({
                 </div>
               ) : stockData ? (
                 <>
-                  <StockTable
-                    title="Daily Items Stock"
-                    rows={
-                      stockData.daily
-                    }
-                  />
-
-                  <StockTable
-                    title="Weekly Items Stock"
-                    rows={
-                      stockData.weekly
-                    }
-                  />
+                  <StaffStockTable stock={stockData} branch={branch?.code}/>
                 </>
               ) : null}
             </motion.section>

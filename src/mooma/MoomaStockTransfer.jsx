@@ -1,3 +1,4 @@
+import {createPortal} from "react-dom";
 import {
   useEffect,
   useMemo,
@@ -1239,7 +1240,7 @@ function HistoryPanel({
 
                 </span>
 
-              </motion.div>
+              <details style={{width:'100%',cursor:'pointer',gridColumn:'1 / -1'}}><summary>View transfer details</summary><p>{transfer.origin} → {transfer.destination}</p><p>{transfer.stockDate||transfer.updated_at||transfer.timestamp} · {transfer.status}</p><p>{transfer.reason}</p>{transfer.transferItems?.length?<ul>{transfer.transferItems.map((x,i)=><li key={i}>{x.sku||''} {x.name||x.item} — {x.qty??x.quantity} {x.uom||''}</li>)}</ul>:<><pre style={{whiteSpace:'pre-wrap'}}>{transfer.items}</pre><pre style={{whiteSpace:'pre-wrap'}}>{transfer.quantities}</pre><p>{transfer.itemUoms}</p></>}</details></motion.div>
 
             )
           )}
@@ -1976,7 +1977,7 @@ export default function MoomaStockTransfer({
         await getJSON(
           `${API.history}?branch=${encodeURIComponent(
             branchCode
-          )}&limit=10`
+          )}&limit=50`
         );
 
 
@@ -2022,9 +2023,7 @@ export default function MoomaStockTransfer({
 
 
     if (
-      next &&
-      history.length ===
-        0
+      next
     ) {
 
       await loadHistory();
@@ -3791,7 +3790,7 @@ export default function MoomaStockTransfer({
 
       <AnimatePresence>
 
-        {success && (
+        {success && createPortal( 
 
           <TransferSuccess
             transfer={
@@ -3834,7 +3833,7 @@ export default function MoomaStockTransfer({
             }}
           />
 
-        )}
+        , document.body)}
 
       </AnimatePresence>
 

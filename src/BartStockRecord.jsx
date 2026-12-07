@@ -1,3 +1,4 @@
+import {createPortal} from "react-dom";
 import { enqueueStock } from "./pwa/offlineQueue.js";
 import {
   useEffect,
@@ -2165,7 +2166,7 @@ export default function BartStockRecord({
       ===================================================== */}
 
       <AnimatePresence>
-        {validation && (
+        {validation && createPortal(
           <motion.div
             className="bsr-modal-overlay"
             initial={{
@@ -2278,7 +2279,7 @@ export default function BartStockRecord({
               </button>
             </motion.div>
           </motion.div>
-        )}
+        , document.body)}
       </AnimatePresence>
 
 
@@ -2287,7 +2288,7 @@ export default function BartStockRecord({
       ===================================================== */}
 
       <AnimatePresence>
-        {success && (
+        {success && createPortal( 
           <motion.div
             className="bsr-success-overlay"
             initial={{
@@ -2414,7 +2415,7 @@ export default function BartStockRecord({
 
             </motion.div>
           </motion.div>
-        )}
+        , document.body)}
       </AnimatePresence>
 
     </div>
