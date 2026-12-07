@@ -1,3 +1,4 @@
+import StockGrid from "./StockGrid";
 import StockFilters,{datesFor,matchStock,exportStock,recentDates,rowHasDates} from "./StaffStockTable";
 import {
   useCallback,
@@ -538,9 +539,7 @@ function StockTable({
   dates,
 }) {
   if (
-    !Array.isArray(
-      rows
-    ) ||
+    !Array.isArray(rows) ||
     rows.length === 0
   ) {
     return (
@@ -550,7 +549,15 @@ function StockTable({
     );
   }
 
-  const columns = [...Object.keys(rows[0]).filter(k=>!datesFor([rows[0]]).includes(k)&&k!=="__section"&&/item|sku|uom|name|categor|unit/i.test(k)&&!/total/i.test(k)),...dates];
+  const keys = Object.keys(rows[0]).filter((k) => k !== "__section");
+  const pick = (re, skip) =>
+    keys.find((k) => re.test(k) && !(skip && skip.test(k))) || "";
+  const skuKey = pick(/sku|code/i);
+  const uomKey = pick(/uom|unit/i);
+  const nameKey =
+    pick(/item|name|desc/i, /sku|uom|code|unit/i) ||
+    keys.find((k) => k !== skuKey && k !== uomKey && !dates.includes(k)) ||
+    "";
 
   return (
     <section className="dam-stock-section">
@@ -570,68 +577,14 @@ function StockTable({
         </strong>
       </div>
 
-      <div className="dam-stock-table-wrap">
-        <table className="dam-stock-table dsv-table">
-          <thead>
-            <tr>
-              {columns.map(
-                (column) => {
-                  const dateIdx = dates.indexOf(column);
-                  return (
-                    <th
-                      key={column}
-                      className={dateIdx === 0 ? "is-latest" : dateIdx < 0 ? "is-text" : ""}
-                    >
-                      {column}
-                    </th>
-                  );
-                }
-              )}
-            </tr>
-          </thead>
-
-          <tbody>
-            {rows.map(
-              (
-                row,
-                index
-              ) => (
-                <tr
-                  key={index}
-                >
-                  {columns.map(
-                    (
-                      column
-                    ) => {
-                      const dateIdx = dates.indexOf(column);
-                      if (dateIdx < 0) {
-                        return (
-                          <td key={column} className="is-text">
-                            {row[column]}
-                          </td>
-                        );
-                      }
-                      const raw = row[column];
-                      const num = Number(raw);
-                      const has = raw !== "" && raw != null && Number.isFinite(num) && num > 0;
-                      return (
-                        <td
-                          key={column}
-                          className={dateIdx === 0 ? "is-latest" : ""}
-                        >
-                          <span className={`dsv-pill ${has ? "has-stock" : "zero-stock"}`}>
-                            {raw === "" || raw == null ? "—" : raw}
-                          </span>
-                        </td>
-                      );
-                    }
-                  )}
-                </tr>
-              )
-            )}
-          </tbody>
-        </table>
-      </div>
+      <StockGrid
+        rows={rows}
+        dates={dates}
+        getName={(r) => String(r[nameKey] ?? "")}
+        getSku={(r) => String(r[skuKey] ?? "")}
+        getUom={(r) => String(r[uomKey] ?? "")}
+        itemLabel="Product"
+      />
     </section>
   );
 }
