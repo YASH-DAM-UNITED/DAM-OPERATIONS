@@ -1,4 +1,4 @@
-import StockFilters,{datesFor,matchStock,exportStock,recentDates} from "./StaffStockTable";
+import StockFilters,{datesFor,matchStock,exportStock,recentDates,rowHasDates} from "./StaffStockTable";
 import {
   useCallback,
   useEffect,
@@ -550,7 +550,7 @@ function StockTable({
     );
   }
 
-  const columns = [...Object.keys(rows[0]).filter(k=>!datesFor([rows[0]]).includes(k)&&k!=="__section"&&!/^\s*total\s*$/i.test(k)),...dates];
+  const columns = [...Object.keys(rows[0]).filter(k=>!datesFor([rows[0]]).includes(k)&&k!=="__section"&&/item|sku|uom|name|categor|unit/i.test(k)&&!/total/i.test(k)),...dates];
 
   return (
     <section className="dam-stock-section">
@@ -2576,7 +2576,7 @@ export default function BartStaffDashboard({
               ) : stockData ? (
                 <>
                   <StockFilters f={stockFilters} set={setStockFilters} category totalDates={datesFor(['daily','weekly'].flatMap(k=>stockData[k]||[]))?.length||0} download={()=>{const groups=Object.keys(stockData).filter(k=>['daily','weekly','bakery'].includes(k)&&(stockFilters.category?stockFilters.category===k:k!=='bakery'));const rows=groups.flatMap(k=>(stockData[k]||[]).map(r=>({...r,__section:k})));const dates=datesFor(rows,stockFilters);exportStock(rows.filter(r=>matchStock(r,stockFilters,dates)),dates,branch?.code);}}/>
-                  {['daily','weekly','bakery'].filter(k=>stockFilters.category?stockFilters.category===k:k!=='bakery').map(k=>{const rows=stockData[k]||[];const dates=recentDates(datesFor(rows,stockFilters),stockFilters);return <StockTable key={k} title={`${k.toUpperCase()} Items Stock`} rows={rows.filter(r=>matchStock(r,stockFilters,dates))} dates={dates}/>;})}
+                  {['daily','weekly','bakery'].filter(k=>stockFilters.category?stockFilters.category===k:k!=='bakery').map(k=>{const rows=stockData[k]||[];const dates=recentDates(datesFor(rows,stockFilters),stockFilters);return <StockTable key={k} title={`${k.toUpperCase()} Items Stock`} rows={rows.filter(r=>rowHasDates(r,datesFor(rows,stockFilters))&&matchStock(r,stockFilters,dates))} dates={dates}/>;})}
                 </>
               ) : null}
             </motion.section>

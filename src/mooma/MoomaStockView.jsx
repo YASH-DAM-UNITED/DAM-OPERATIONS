@@ -1,4 +1,4 @@
-import StockFilters,{datesFor,matchStock,exportStock,recentDates,isFullHistory,RECENT_DATES} from "../StaffStockTable";
+import StockFilters,{datesFor,matchStock,exportStock,rowHasDates,recentDates,isFullHistory,RECENT_DATES} from "../StaffStockTable";
 import React, {
   useCallback,
   useEffect,
@@ -1084,7 +1084,7 @@ export default function MoomaStockView({
   const allDateColumns=useMemo(()=>datesFor(currentRows,filters),[currentRows,filters]);
   const dateColumns=useMemo(()=>recentDates(allDateColumns,filters),[allDateColumns,filters]);
   const getField=(r,k)=>k==='Item'?getItemName(r):k==='SKU'?getSku(r):getUom(r);
-  const filteredRows=currentRows.filter(r=>[getItemName(r),getSku(r),getUom(r)].some(v=>v.toLowerCase().includes(search.trim().toLowerCase()))&&matchStock(r,filters,dateColumns,getField));
+  const filteredRows=currentRows.filter(r=>rowHasDates(r,allDateColumns)).filter(r=>[getItemName(r),getSku(r),getUom(r)].some(v=>v.toLowerCase().includes(search.trim().toLowerCase()))&&matchStock(r,filters,dateColumns,getField));
   /* ==========================================================
      SUMMARY
   ========================================================== */
@@ -1910,9 +1910,7 @@ export default function MoomaStockView({
               <tbody>
 
 
-                <AnimatePresence
-                  mode="popLayout"
-                >
+                <>
 
                   {filteredRows.map(
                     (
@@ -1940,8 +1938,7 @@ export default function MoomaStockView({
 
                       return (
 
-                        <motion.tr
-                          key={
+                        <tr key={
                             `${
                               row.__section ||
                               mode
@@ -1952,33 +1949,7 @@ export default function MoomaStockView({
                               name ||
                               "ITEM"
                             }-${index}`
-                          }
-
-                          initial={{
-                            opacity:
-                              0,
-
-                            y:
-                              7,
-                          }}
-
-                          animate={{
-                            opacity:
-                              1,
-
-                            y:
-                              0,
-                          }}
-
-                          transition={{
-                            delay:
-                              Math.min(
-                                index *
-                                  0.014,
-                                0.32
-                              ),
-                          }}
-                        >
+                          }>
 
 
                           {/* ====================================
@@ -2023,7 +1994,7 @@ export default function MoomaStockView({
                             }
                           >
 
-                            <div className="msv-item-icon">
+                            <div className="msv-item-inner"><div className="msv-item-icon">
 
                               <Boxes
                                 size={15}
@@ -2037,7 +2008,7 @@ export default function MoomaStockView({
                               {name ||
                                 "Unnamed Item"}
 
-                            </strong>
+                            </strong></div>
 
                           </td>
 
@@ -2128,13 +2099,13 @@ export default function MoomaStockView({
                             }
                           )}
 
-                        </motion.tr>
+                        </tr>
 
                       );
                     }
                   )}
 
-                </AnimatePresence>
+                </>
 
               </tbody>
 

@@ -255,3 +255,45 @@
 }
 .dsv-chip.dsv-chip:hover { color: var(--dsv-ink); border-color: var(--dsv-accent); }
 .dsv-chip.dsv-chip.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--dsv-accent), var(--dsv-accent-2)); }
+
+/* ==========================================================================
+   Alignment + scroll-glitch fix for the GLOR / MOOMA sticky table
+   - every cell is border-box so the pinned "left" offsets add up exactly
+   - the item cell is a normal table cell (inner wrapper does the flex layout)
+   - no blur / transforms on sticky cells (they caused flicker while scrolling)
+   ========================================================================== */
+.msv-page .msv-all-dates-table.msv-all-dates-table { table-layout: fixed; width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.msv-page .msv-all-dates-table th,
+.msv-page .msv-all-dates-table td { box-sizing: border-box; vertical-align: middle; backdrop-filter: none !important; }
+.msv-page .msv-table thead th { backdrop-filter: none !important; }
+.msv-page .msv-all-dates-table-wrap { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; contain: paint; }
+
+/* fixed widths, one source of truth */
+.msv-page .msv-all-dates-table { --c-type: 82px; --c-item: 285px; --c-sku: 105px; --c-uom: 110px; --c-date: 112px; }
+.msv-page .msv-sticky-type { left: 0 !important; width: var(--c-type); min-width: var(--c-type); max-width: var(--c-type); }
+.msv-page .msv-sticky-item { left: 0 !important; width: var(--c-item); min-width: var(--c-item); max-width: var(--c-item); }
+.msv-page .msv-sticky-item-with-type { left: var(--c-type) !important; }
+.msv-page .msv-sticky-sku { left: var(--c-item) !important; width: var(--c-sku); min-width: var(--c-sku); max-width: var(--c-sku); }
+.msv-page .msv-sticky-sku-with-type { left: calc(var(--c-type) + var(--c-item)) !important; }
+.msv-page .msv-sticky-uom { left: calc(var(--c-item) + var(--c-sku)) !important; width: var(--c-uom); min-width: var(--c-uom); max-width: var(--c-uom); }
+.msv-page .msv-sticky-uom-with-type { left: calc(var(--c-type) + var(--c-item) + var(--c-sku)) !important; }
+.msv-page .msv-date-column-head,
+.msv-page .msv-date-qty { width: var(--c-date); min-width: var(--c-date); max-width: var(--c-date); }
+
+/* every pinned cell is fully opaque so scrolling dates never show through */
+.msv-page .msv-all-dates-table thead th { background: var(--msv-panel-2, #1b1c1f) !important; }
+.msv-page .msv-all-dates-table tbody .msv-sticky-type,
+.msv-page .msv-all-dates-table tbody .msv-sticky-item,
+.msv-page .msv-all-dates-table tbody .msv-sticky-sku,
+.msv-page .msv-all-dates-table tbody .msv-sticky-uom { background: var(--msv-panel, #fff) !important; background-clip: padding-box; }
+
+/* item cell: plain cell + inner flex row, ellipsis instead of wrapping */
+.msv-page .msv-item-cell.msv-item-cell { display: table-cell; }
+.msv-page .msv-item-inner { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.msv-page .msv-item-inner strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msv-page .msv-sku, .msv-page .msv-uom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msv-page .msv-all-dates-table td { height: 52px; }
+
+@media (max-width: 700px) {
+  .msv-page .msv-all-dates-table { --c-type: 68px; --c-item: 190px; --c-sku: 82px; --c-uom: 82px; --c-date: 96px; }
+}
