@@ -839,7 +839,22 @@ export default function MoomaDashboard({
             HEADER
         ==================================================== */}
 
-        <header className="mooma-dash-header">
+        <header className="mooma-dash-header"><div className="dam-admin-nav">            <button
+              type="button"
+              className="mooma-dash-logout"
+              onClick={
+                onLogout
+              }
+            >
+              <LogOut
+                size={15}
+              />
+
+              <span>
+                CHANGE BRANCH
+              </span>
+
+            </button></div>
 
           <div className="mooma-dash-brand">
 
@@ -873,22 +888,7 @@ export default function MoomaDashboard({
             </div>
 
 
-            <button
-              type="button"
-              className="mooma-dash-logout"
-              onClick={
-                onLogout
-              }
-            >
-              <LogOut
-                size={15}
-              />
 
-              <span>
-                CHANGE BRANCH
-              </span>
-
-            </button>
 
           </div>
 

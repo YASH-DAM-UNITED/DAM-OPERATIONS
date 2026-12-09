@@ -1902,7 +1902,7 @@ function App() {
 
       {/* GLOR / MOOMA ADMIN — READ-ONLY OVERVIEW, EXISTING ADMIN SESSION */}
       {page === "brand-admin" && ["glor","mooma"].includes(selectedBrand?.id) && (
-        <BrandAdminPortal
+        <BartAdminPortal
           key={`admin-${selectedBrand.id}`}
           brand={selectedBrand.id}
           onBack={() => setPage("admin-brands")}

@@ -1,3 +1,4 @@
+import {productRows,planProducts} from "./productAdmin.js";
 import { handleTopManagement } from "./topManagement.js";
 /* ============================================================
    DAM OPERATIONS
@@ -7553,14 +7554,15 @@ async function amSave(env, state, row, existing) {
   await amGoogle(env,':batchUpdate',{requests:[{updateCells:{start:{sheetId:state.sheetId,rowIndex:0,columnIndex:0},rows:[{values:AM_HEADERS.map(stringValue=>({userEnteredValue:{stringValue}}))}],fields:'userEnteredValue'}},{deleteNamedRange:{namedRangeId:state.revision}},{addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'AM_CONFIG_REVISION',range:{sheetId:state.sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}},existing?{updateCells:{start:{sheetId:state.sheetId,rowIndex:existing.index,columnIndex:0},rows:[{values}],fields:'userEnteredValue'}}:{appendCells:{sheetId:state.sheetId,rows:[{values}],fields:'userEnteredValue'}}]});
 }
 const amAttempts=new Map();
-async function amApi(request,env,url) {
+async function amApi(request,env,url,brand="bart") {
+  if(brand!=="bart")env=Object.assign(Object.create(dnGoogleEnv(env,brand)),{MASTER_SHEET_ID:env[brand.toUpperCase()+"_MASTER_SHEET_ID"]});
   const reply=(data,status=200)=>{const r=jsonResponse(data,status);r.headers.set('Cache-Control','no-store');return r;};
   const action=url.pathname.split('/').pop();
   if (!['directory','login','register','reset','edit','inventory','history'].includes(action)) return reply({success:false,message:'Not found.'},404);
   if(request.method!=='POST') return reply({success:false,message:'POST required.'},405);
   const body=await request.json().catch(()=>({}));
   const state=await amRead(env);
-  const branches=await adminReadBartMaster(env);
+  const branches=brand==="bart"?await adminReadBartMaster(env):(await extraBranchDirectory(env,brand)).map(b=>({...b,sheetId:b.sheet_id}));
   const pass=String(body.passcode||'');
   const hash=pass?await amHash(env,pass):'';
   const matches=r=>!!pass && (r.format==='plain'?r.credential===pass:r.credential===hash);
@@ -7599,11 +7601,50 @@ async function amApi(request,env,url) {
   if(action==='login' && body.managerId && body.managerId!==manager.id) return reply({success:false,message:'Invalid passcode for this profile.'},401);
   if(action==='login') { if(manager.format!=='plain') await amSave(env,state,{...manager,credential:pass,updated:new Date().toISOString()},manager); return reply({success:true,manager:publicProfile(manager),branches:directory()}); }
   const selected=branches.filter(b=>manager.codes.includes(b.code));
-  const results=await adminMapLimit(selected,6,async branch=>{try{return {...await adminReadBranchStock(env,branch,false),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
+  const results=await adminMapLimit(selected,6,async branch=>{try{return {...(brand==="bart"?await adminReadBranchStock(env,branch,false):{branch,rows:await getSheetValues(env,branch.sheetId,"Stocks!A:ZZ")}),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
   const names=selected.map(b=>b.name); const base={success:true,branches:selected.map(({code,name})=>({code,name})),failedBranches:results.filter(r=>!r.ok).map(r=>({code:r.branch.code,name:r.branch.name,error:r.error}))};
   if(action==='inventory') {const date=String(body.date||getJeddahYesterdayISO()); adminDateList(date,date);return reply({...base,date,...adminProcessStock(results,date,names)});}
   const startDate=String(body.start||''),endDate=String(body.end||''); const dates=adminDateList(startDate,endDate);
   return reply({...base,startDate,endDate,dates,byDate:Object.fromEntries(dates.map(d=>[d,adminProcessStock(results,d,names)]))});
+}
+
+async function productAdminApi(request,env,url,brand,action){
+  if(!await verifyAdminSession(request,env))return jsonResponse({success:false,message:'Admin sign-in required.'},401);
+  try{
+    const scoped=dnGoogleEnv(env,brand);
+    const directory=brand==='bart'?await adminReadBartMaster(env):await brandItemsBranches(env,brand);
+    if(brand==='bart'&&action==='branches'){const raw=await adminGetSheetValues(env,env.MASTER_SHEET_ID,'Sheet1!A:Z');const h=raw[0].map(normalizeHeader);const ci=h.indexOf('branchcode'),si=h.indexOf('sheetid'),ni=h.indexOf('branchname');if(raw.slice(1).some(r=>String(r[ci]||'').trim().toUpperCase().startsWith('B')&&(!r[si]||!r[ni])))throw Error('BART master has branches missing name or spreadsheet ID.');}
+    if(!directory.length||new Set(directory.map(b=>b.code)).size!==directory.length||new Set(directory.map(b=>b.sheetId)).size!==directory.length)throw Error('Invalid or duplicate branch directory.');
+    if(action==='branches'&&request.method==='GET')return jsonResponse({success:true,branches:directory.map(({code,name})=>({code,name}))});
+    const body=request.method==='POST'?await request.json():{};
+    const branch=directory.find(b=>b.code===(body.code||url.searchParams.get('code')));if(!branch)throw Error('Unknown branch.');
+    const base='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(branch.sheetId);
+    const account=brand==='bart'?getAdminGoogleAccounts(env)[0]:getGoogleAccounts(scoped)[0];
+    const token=await getGoogleAccessToken(account);
+    async function google(suffix, payload){const res=await fetch(base+suffix,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{})});const d=await res.json();if(!res.ok)throw Error(d.error?.message||'Google Sheets request failed');return d;}
+    const meta=await google('?fields=sheets.properties(sheetId,title,gridProperties),namedRanges(namedRangeId,name)');
+    const st=meta.sheets.find(x=>x.properties.title==='Stocks')?.properties, ar=meta.sheets.find(x=>x.properties.title==='Deleted products')?.properties;
+    if(!st)throw Error('Stocks tab missing.');
+    const ranges=['Stocks',...(ar?["'Deleted products'"]:[])];
+    const values=await google('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&'+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&'));
+    const stock=values.valueRanges[0].values||[],archive=values.valueRanges[1]?.values||[];
+    if(archive.length&&archive[0]?.[0]!=='DAM PRODUCT ARCHIVE v1')throw Error('Existing Deleted products tab has an unknown layout; review manually.');
+    if(action==='branch'&&request.method==='GET')return jsonResponse({success:true,active:productRows(stock),archived:productRows(archive,true)});
+    if(action!=='apply'||request.method!=='POST')throw Error('Invalid operation.');
+    const mode=body.mode,skus=Array.isArray(body.skus)?[...new Set(body.skus.map(brandItemSku))]:[];
+    if(mode!=='add'&&(!skus.length||skus.length>500))throw Error('Select 1–500 products.');
+    const item=mode==='add'?{...brandItemValidate(body.item||{}),section:body.item.section}:null;
+    if(item&&!['DAILY ITEM','WEEKLY ITEM','BAKERY ITEM'].includes(item.section))throw Error('Select a stock section.');
+    const plan=planProducts({stock,archive,stockId:st.sheetId,archiveId:ar?.sheetId??null,stockGrid:st.gridProperties,archiveGrid:ar?.gridProperties,mode,skus,item});
+    if(plan.requests.length){
+      // Revision guard prevents two product operations from committing the same snapshot.
+      const guard=meta.namedRanges?.find(r=>r.name==='DAM_PRODUCT_REVISION');
+      const revision={addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'DAM_PRODUCT_REVISION',range:{sheetId:st.sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}};
+      await google(':batchUpdate',{requests:[...(guard?[{deleteNamedRange:{namedRangeId:guard.namedRangeId}}]:[]),revision,...plan.requests]});
+      clearAdminCache(); SMART_CACHE.clear(); BRAND_ITEMS_CACHE.delete('rows:'+branch.sheetId); if(typeof BART_ITEMS_CACHE!=='undefined')BART_ITEMS_CACHE.clear();
+    }
+    return jsonResponse({success:true,count:plan.count,status:plan.count?'Updated':'No changes needed'});
+  }catch(e){return jsonResponse({success:false,message:e.message},409);}
 }
 
 export default {
@@ -7618,10 +7659,13 @@ export default {
         request.url
       );
 
+    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|apply)$/);
+    if(productRoute)return productAdminApi(request,env,url,productRoute[1],productRoute[2]);
     if (url.pathname.startsWith('/api/admin/top-management/')) {
       return handleTopManagement(request, env, {
+        authorized: verifyAdminSession,
         branches: async (e, brand) => brand === 'bart' ? (await adminReadBartMaster(e)).map(b=>({code:b.code,name:b.name,sheetId:b.sheetId})) : (await extraBranchDirectory(dnGoogleEnv(e,brand),brand)).map(b=>({code:b.code,name:b.name,sheetId:b.sheet_id})),
-        read: (e, sheetId, range) => getSheetValues(Object.assign(Object.create(e), {
+        read: (e, sheetId, range, brand) => getSheetValues(brand!=="bart"?dnGoogleEnv(e,brand):Object.assign(Object.create(e), {
           GOOGLE_CLIENT_EMAIL: e.TOP_MANAGEMENT_GOOGLE_CLIENT_EMAIL,
           GOOGLE_PRIVATE_KEY: e.TOP_MANAGEMENT_GOOGLE_PRIVATE_KEY,
           GOOGLE_CLIENT_EMAIL_2: undefined,
@@ -7679,11 +7723,12 @@ export default {
 
     try {
 
-      const brandAdminMatch = url.pathname.match(/^\/api\/admin\/(glor|mooma)\/(overview|inventory|date-range)$/);
+      const brandAdminMatch = url.pathname.match(/^\/api\/admin\/(glor|mooma)\/(overview|inventory|date-range|manager-mapping)$/);
       if (brandAdminMatch) {
         if (request.method !== 'GET') return jsonResponse({success:false,message:'Method not allowed.'},405);
         if (!(await adminApiAuthorized(request,env))) return jsonResponse({success:false,message:'Admin login required.'},401);
         const [,brand,action] = brandAdminMatch;
+        if(action==='manager-mapping'){const scoped=Object.assign(Object.create(dnGoogleEnv(env,brand)),{MASTER_SHEET_ID:env[brand.toUpperCase()+'_MASTER_SHEET_ID']});const state=await amRead(scoped);const directory=await extraBranchDirectory(scoped,brand);const managers=state.rows.filter(r=>r.status==='Active').map(r=>({name:r.name,branches:r.codes.map(c=>directory.find(b=>b.code===c)?.name).filter(Boolean)}));return jsonResponse({success:true,managers,rows:managers.flatMap(m=>m.branches.map(branchName=>({areaManager:m.name,branchName})))});}
         if (action === 'overview') return jsonResponse(await extraAdminOverview(dnGoogleEnv(env,brand),brand));
         const force = url.searchParams.get('force') === '1';
         if (action === 'inventory') return jsonResponse(await extraAdminInventory(env,brand,url.searchParams.get('date'),force));
@@ -7694,7 +7739,7 @@ export default {
       }
 
       const extraDeliveryPath = /^\/api\/staff\/(glor|mooma)\/delivery-notes\//.test(url.pathname);
-      const googleOnlyBartPath = extraDeliveryPath ||
+      const googleOnlyBartPath = extraDeliveryPath || /^\/api\/admin\/(glor|mooma)\/area-managers\//.test(url.pathname) ||
         url.pathname.startsWith("/api/admin/bart/") ||
         url.pathname.startsWith("/api/staff/bart/delivery-notes/") ||
         url.pathname === "/api/staff/bart/stock-view" ||
@@ -7955,8 +8000,9 @@ export default {
          BART ADMIN — GOOGLE ONLY / DEDICATED ADMIN ACCOUNT
       ====================================================== */
 
-      if (url.pathname.startsWith('/api/admin/bart/area-managers/')) {
-        try { return await amApi(request,env,url); } catch(e) { console.error('Area Manager operation failed',e.message); return jsonResponse({success:false,message:'Area Manager operation failed. Refresh and retry; contact admin if it persists.'},409); }
+      const amRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/area-managers\//);
+      if (amRoute) {
+        try { return await amApi(request,env,url,amRoute[1]); } catch(e) { console.error('Area Manager operation failed',e.message); return jsonResponse({success:false,message:'Area Manager operation failed. Refresh and retry; contact admin if it persists.'},409); }
       }
       if (url.pathname.startsWith("/api/admin/bart/")) {
         if (url.pathname === "/api/admin/bart/login" && request.method === "POST") {

@@ -1715,7 +1715,44 @@ export default function BartStaffDashboard({
       <div className="bart-dashboard-glow glow-two" />
 
 
-      <header className="bart-dashboard-nav">
+      <header className="bart-dashboard-nav"><div className="dam-admin-nav">        <motion.button
+          type="button"
+          className="bart-back-button"
+          onClick={() => {
+            touchSession();
+
+            smoothTop();
+
+            onBack?.();
+          }}
+          initial={{
+            opacity: 0,
+            x: -10,
+          }}
+          animate={{
+            opacity: 1,
+            x: 0,
+          }}
+        >
+          <ArrowLeft
+            size={15}
+          />
+
+          CHANGE BRANCH
+        </motion.button>          <button
+            type="button"
+            className="bart-icon-button danger"
+            onClick={() => {
+              touchSession();
+
+              onLogout?.();
+            }}
+            title="Logout"
+          >
+            <LogOut
+              size={17}
+            />
+          </button></div>
         <motion.div
           className="bart-dash-brand"
           initial={{
@@ -1798,51 +1835,14 @@ export default function BartStaffDashboard({
             />
           </button>
 
-          <button
-            type="button"
-            className="bart-icon-button danger"
-            onClick={() => {
-              touchSession();
 
-              onLogout?.();
-            }}
-            title="Logout"
-          >
-            <LogOut
-              size={17}
-            />
-          </button>
         </motion.div>
       </header>
 
 
       <main className="bart-dashboard-main">
 
-        <motion.button
-          type="button"
-          className="bart-back-button"
-          onClick={() => {
-            touchSession();
 
-            smoothTop();
-
-            onBack?.();
-          }}
-          initial={{
-            opacity: 0,
-            x: -10,
-          }}
-          animate={{
-            opacity: 1,
-            x: 0,
-          }}
-        >
-          <ArrowLeft
-            size={15}
-          />
-
-          CHANGE BRANCH
-        </motion.button>
 
 
         <section className="bart-dashboard-hero">

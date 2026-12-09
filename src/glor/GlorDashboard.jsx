@@ -839,7 +839,22 @@ export default function GlorDashboard({
             HEADER
         ==================================================== */}
 
-        <header className="glor-dash-header">
+        <header className="glor-dash-header"><div className="dam-admin-nav">            <button
+              type="button"
+              className="glor-dash-logout"
+              onClick={
+                onLogout
+              }
+            >
+              <LogOut
+                size={15}
+              />
+
+              <span>
+                CHANGE BRANCH
+              </span>
+
+            </button></div>
 
           <div className="glor-dash-brand">
 
@@ -873,22 +888,7 @@ export default function GlorDashboard({
             </div>
 
 
-            <button
-              type="button"
-              className="glor-dash-logout"
-              onClick={
-                onLogout
-              }
-            >
-              <LogOut
-                size={15}
-              />
 
-              <span>
-                CHANGE BRANCH
-              </span>
-
-            </button>
 
           </div>
 

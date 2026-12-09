@@ -1,3 +1,4 @@
+import ProductAdmin from "./ProductAdmin.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -152,6 +153,7 @@ const ALL_TABS = [
   { id: "streamlit-report-page", label: "Streamlit Report Page", Icon: FileSpreadsheet, group: "reports" },
   { id: "top-management", label: "Delivery Note Page", Icon: FileSpreadsheet, group: "reports" },
   { id: "area-managers", label: "Area Managers", Icon: FileSpreadsheet, group: "reports" },
+  { id: "products", label: "Add and Remove Products", Icon: FileSpreadsheet, group: "reports" },
   ...GROUPS.flatMap((group) =>
     group.tabs.map(([id, label, Icon]) => ({
       id,
@@ -3295,6 +3297,7 @@ function ManagementWorkspace({
 ========================================================= */
 
 function ReportsWorkspace({
+  brandName="BART",
   tab,
   data,
 }) {
@@ -3369,7 +3372,7 @@ function ReportsWorkspace({
       URL.createObjectURL(blob);
 
     link.download =
-      `BART_Admin_${
+      `${brandName}_Admin_${
         data.date ||
         "inventory"
       }.csv`;
@@ -3393,7 +3396,7 @@ function ReportsWorkspace({
         <section className="download-hero">
 
           <span className="eyebrow">
-            BART REPORT CENTER
+            {brandName} REPORT CENTER
           </span>
 
           <h2>
@@ -3404,7 +3407,7 @@ function ReportsWorkspace({
 
           <p>
             The report workspace uses
-            the currently loaded BART
+            the currently loaded {brandName}
             Admin inventory dataset.
           </p>
 
@@ -3665,6 +3668,7 @@ function ReportsWorkspace({
 ========================================================= */
 
 function BranchWorkspace({
+  brandName="BART",
   branch,
   data,
   onBack,
@@ -3704,7 +3708,7 @@ function BranchWorkspace({
         onClick={onBack}
       >
         <ArrowLeft />
-        BART / BRANCHES
+        {brandName} / BRANCHES
       </button>
 
       <section className="branch-hero">
@@ -3872,7 +3876,7 @@ function AreaWater({branches,done}) {
   },[branches]);
   return <div className="am-water" role="status"><canvas ref={canvas}/><div><strong>Preparing your workspace</strong><p>Loading your assigned branches…</p></div></div>;
 }
-function AreaManagersWorkspace({date}) {
+function AreaManagersWorkspace({date,brand="bart"}) {
   const [mode,setMode]=useState('login');
   const [resetAdmin,setResetAdmin]=useState(''),[notice,setNotice]=useState('');
   const [waterDone,setWaterDone]=useState(false);
@@ -3884,7 +3888,7 @@ function AreaManagersWorkspace({date}) {
   const [historical,setHistorical]=useState(null); const [historicalLoading,setHistoricalLoading]=useState(false);
   const [range,setRange]=useState({start:date,end:date}); const [search,setSearch]=useState('');
   async function api(action,body={}) {
-    const response=await fetch('/api/admin/bart/area-managers/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode,...body}),cache:'no-store'});
+    const response=await fetch('/api/admin/'+brand+'/area-managers/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({passcode,...body}),cache:'no-store'});
     const result=await response.json(); if(!response.ok||!result.success) throw new Error(result.message||'Request failed'); return result;
   }
   async function run(fn) {setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
@@ -3895,15 +3899,16 @@ function AreaManagersWorkspace({date}) {
   useEffect(()=>{if(water&&waterDone&&!busy&&(data||error))setWater(null);},[water,waterDone,busy,data,error]);
   async function loadHistorical(){setHistoricalLoading(true);setError('');try{setHistorical(await api('history',range));}catch(e){setError(e.message);}finally{setHistoricalLoading(false);}}
   function logout(){setProfile(null);setPasscode('');setConfirm('');setName('');setCodes([]);setData(null);setHistorical(null);setMode('login');setError('');setChosen(null);setWater(null);api('directory',{passcode:''}).then(r=>{setManagers(r.managers||[]);setBranches(r.branches||[]);}).catch(e=>setError(e.message));}
-  return <div className="srp-page am-workspace"><style>{` .am-workspace .am-hero{padding:24px;border-radius:24px;background:linear-gradient(125deg,#f7fafb,#e5eff3);color:#20343f;margin:16px 0;display:flex;justify-content:space-between;align-items:center}.am-hero strong{font-size:32px}.am-profiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.am-profile,.am-new{border:1px solid #dce5ea;border-radius:18px;background:#fff;color:#20343f;padding:18px;text-align:left;cursor:pointer;display:flex;align-items:center;gap:12px}.am-profile small{display:block;color:#64748b;margin-top:5px}.am-profile:hover,.am-new:hover{box-shadow:0 8px 24px #19384b15;transform:translateY(-2px)}.am-modal{position:fixed;inset:0;z-index:10000;background:#152d4050;backdrop-filter:blur(12px);display:grid;place-items:center;padding:18px}.am-form{width:min(100%,540px);max-height:90vh;overflow:auto;background:white;color:#20343f;padding:28px;border-radius:26px;box-shadow:0 24px 80px #10233330}.am-form label{display:block;font-size:13px;font-weight:600;margin:12px 0}.am-form input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #dce5ea;border-radius:12px;background:#f7fafb;color:#20343f;margin-top:6px}.am-form button,.am-new{border:0;border-radius:12px;padding:12px 18px;cursor:pointer}.am-primary{background:#20343f;color:white}.am-secondary{background:#edf3f5;color:#20343f}.am-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.am-branch{padding:12px;border:1px solid #e2e8ee;border-radius:12px}.am-water{position:fixed;inset:0;z-index:11000;background:white;color:#20343f;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.am-water canvas{width:100%;height:78vh;display:block}.am-water strong{font-size:22px}.am-water p{color:#71818d}  .am-workspace .am-toolbar{display:flex;flex-wrap:wrap;gap:10px;padding:16px;margin:16px 0;border:1px solid #dce5ea;border-radius:18px;background:#f7fafc}.am-workspace button.am-btn,.am-workspace button.am-primary,.am-workspace button.am-secondary,.am-workspace button.am-new{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:12px 18px;border:1px solid transparent;border-radius:12px;font:600 14px/1.4 system-ui;cursor:pointer;transition:transform .18s,box-shadow .18s,background .18s}.am-workspace button.am-btn-primary,.am-workspace button.am-primary{background:#172b4d!important;color:#fff!important}.am-workspace button.am-btn-outline,.am-workspace button.am-secondary,.am-workspace button.am-new{background:#fff!important;color:#20343f!important;border-color:#cbd5e1}.am-workspace button.am-btn-danger{background:#b42318!important;color:#fff!important}.am-workspace button.am-btn:hover:not(:disabled),.am-workspace button.am-primary:hover:not(:disabled),.am-workspace button.am-secondary:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 5px 15px #20343f26}.am-workspace button:focus-visible{outline:3px solid #60a5fa;outline-offset:3px}.am-workspace button:disabled{cursor:not-allowed;opacity:.65}.am-workspace .am-form .am-branch{display:flex;align-items:center;gap:12px;background:#f8fafc;transition:background .2s,border-color .2s}.am-workspace .am-branch:has(input:checked){background:#eaf2ff;border-color:#6595e0}.am-workspace .am-branch input{width:19px;height:19px;accent-color:#2563eb;flex-shrink:0}.am-workspace .am-form input:focus{outline:2px solid #93c5fd;outline-offset:1px}.am-workspace .am-actions>button{flex:1}.am-workspace .am-profile{color:#20343f!important}.am-workspace .am-profile b{color:#20343f!important}@media(max-width:560px){.am-workspace .am-toolbar>button{flex:1 1 100%}.am-workspace .am-form{padding:20px}}  `}</style>{water&&<AreaWater branches={water} done={()=>setWaterDone(true)}/>}<div className="srp-heading"><div><span className="srp-eyebrow">BART / AREA MANAGERS</span><h2>{profile?profile.name:'Area Managers'}</h2><p>Assigned branch reporting workspace</p></div></div>
+  return <div className="srp-page am-workspace"><style>{` .am-workspace .am-hero{padding:24px;border-radius:24px;background:linear-gradient(125deg,#f7fafb,#e5eff3);color:#20343f;margin:16px 0;display:flex;justify-content:space-between;align-items:center}.am-hero strong{font-size:32px}.am-profiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.am-profile,.am-new{border:1px solid #dce5ea;border-radius:18px;background:#fff;color:#20343f;padding:18px;text-align:left;cursor:pointer;display:flex;align-items:center;gap:12px}.am-profile small{display:block;color:#64748b;margin-top:5px}.am-profile:hover,.am-new:hover{box-shadow:0 8px 24px #19384b15;transform:translateY(-2px)}.am-modal{position:fixed;inset:0;z-index:10000;background:#152d4050;backdrop-filter:blur(12px);display:grid;place-items:center;padding:18px}.am-form{width:min(100%,540px);max-height:90vh;overflow:auto;background:white;color:#20343f;padding:28px;border-radius:26px;box-shadow:0 24px 80px #10233330}.am-form label{display:block;font-size:13px;font-weight:600;margin:12px 0}.am-form input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #dce5ea;border-radius:12px;background:#f7fafb;color:#20343f;margin-top:6px}.am-form button,.am-new{border:0;border-radius:12px;padding:12px 18px;cursor:pointer}.am-primary{background:#20343f;color:white}.am-secondary{background:#edf3f5;color:#20343f}.am-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.am-branch{padding:12px;border:1px solid #e2e8ee;border-radius:12px}.am-water{position:fixed;inset:0;z-index:11000;background:white;color:#20343f;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.am-water canvas{width:100%;height:78vh;display:block}.am-water strong{font-size:22px}.am-water p{color:#71818d}  .am-workspace .am-toolbar{display:flex;flex-wrap:wrap;gap:10px;padding:16px;margin:16px 0;border:1px solid #dce5ea;border-radius:18px;background:#f7fafc}.am-workspace button.am-btn,.am-workspace button.am-primary,.am-workspace button.am-secondary,.am-workspace button.am-new{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:12px 18px;border:1px solid transparent;border-radius:12px;font:600 14px/1.4 system-ui;cursor:pointer;transition:transform .18s,box-shadow .18s,background .18s}.am-workspace button.am-btn-primary,.am-workspace button.am-primary{background:#172b4d!important;color:#fff!important}.am-workspace button.am-btn-outline,.am-workspace button.am-secondary,.am-workspace button.am-new{background:#fff!important;color:#20343f!important;border-color:#cbd5e1}.am-workspace button.am-btn-danger{background:#b42318!important;color:#fff!important}.am-workspace button.am-btn:hover:not(:disabled),.am-workspace button.am-primary:hover:not(:disabled),.am-workspace button.am-secondary:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 5px 15px #20343f26}.am-workspace button:focus-visible{outline:3px solid #60a5fa;outline-offset:3px}.am-workspace button:disabled{cursor:not-allowed;opacity:.65}.am-workspace .am-form .am-branch{display:flex;align-items:center;gap:12px;background:#f8fafc;transition:background .2s,border-color .2s}.am-workspace .am-branch:has(input:checked){background:#eaf2ff;border-color:#6595e0}.am-workspace .am-branch input{width:19px;height:19px;accent-color:#2563eb;flex-shrink:0}.am-workspace .am-form input:focus{outline:2px solid #93c5fd;outline-offset:1px}.am-workspace .am-actions>button{flex:1}.am-workspace .am-profile{color:#20343f!important}.am-workspace .am-profile b{color:#20343f!important}@media(max-width:560px){.am-workspace .am-toolbar>button{flex:1 1 100%}.am-workspace .am-form{padding:20px}}  `}</style>{water&&<AreaWater branches={water} done={()=>setWaterDone(true)}/>}<div className="srp-heading"><div><span className="srp-eyebrow">{brand.toUpperCase()} / AREA MANAGERS</span><h2>{profile?profile.name:'Area Managers'}</h2><p>Assigned branch reporting workspace</p></div></div>
     {error&&<div role="alert" className="srp-warning">{error}</div>}
-    {mode==='report'?<><div className="am-toolbar"><button className="am-btn am-btn-primary" disabled={busy||historicalLoading} onClick={()=>openSetup(true)}><UserRoundCog size={18}/> Edit Assigned Branches</button><button className="am-btn am-btn-outline" disabled={busy||historicalLoading} onClick={()=>run(loadSnapshot)}>Refresh Report</button><button className="am-btn am-btn-danger" disabled={busy||historicalLoading} onClick={logout}>Logout</button></div>{busy?<p>Loading assigned branches…</p>:data?<StreamlitReportPage key={profile.id+profile.codes.join(',')} data={data} date={date} historical={historical} historicalLoading={historicalLoading} range={range} setRange={setRange} loadHistorical={loadHistorical}/>:null}</>:<><div className="am-hero"><div><small>BART / OPERATIONS</small><h2>Area Managers</h2><p>Your branches. Your workspace.</p></div><div><strong>{managers.length}</strong><div>Registered managers</div></div></div><div className="am-profiles">{managers.map(m=><button key={m.id} className="am-profile" onClick={()=>{setChosen(m);setMode('login');setNotice('');setResetAdmin('');setConfirm('');setPasscode('');setError('');setShowPass(false);}}><UsersRound size={28}/><span><b>{m.name}</b><small>{m.count} assigned branches</small></span><ChevronRight size={16}/></button>)}</div>{<button className="am-new" disabled={busy} onClick={()=>{setPasscode('');setConfirm('');setName('');openSetup();}}><UserRoundCog/> New registration</button>}</>}
-    <AnimatePresence>{(chosen||mode==='register'||mode==='edit')&&<motion.div className="am-modal" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}><motion.form className="am-form" initial={{opacity:0,y:20,scale:.96}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0,y:12}} onSubmit={submit}><small>BART / AREA MANAGERS</small><h2>{mode==='login'?`Welcome, ${chosen?.name}`:mode==='register'?'Create your workspace':mode==='reset'?'Reset passcode':'Edit assigned branches'}</h2>{error&&<p role="alert" style={{color:'#b42318'}}>{error}</p>}{mode==='register'&&<label>Full name<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>}{notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}{mode==='reset'&&<label>Admin authorization password<input required type="password" autoComplete="off" value={resetAdmin} onChange={e=>setResetAdmin(e.target.value)}/></label>}{mode!=='edit'&&<><label>{mode==='reset'?'New personal passcode':'Personal passcode'}<input required type={showPass?'text':'password'} value={passcode} onChange={e=>setPasscode(e.target.value)} autoComplete={mode==='register'||mode==='reset'?'new-password':'current-password'}/></label><button type="button" className="am-secondary" onClick={()=>setShowPass(v=>!v)}>{showPass?'Hide':'Show'} passcode</button></>}{(mode==='register'||mode==='reset')&&<label>Confirm passcode<input required type="password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}{(mode==='register'||mode==='edit')&&<><h3>{codes.length} branches selected</h3><label>Search branches<input value={search} onChange={e=>setSearch(e.target.value)}/></label><div style={{maxHeight:280,overflow:'auto'}}>{branches.filter(b=>`${b.code} ${b.name}`.toLowerCase().includes(search.toLowerCase())).map(b=><label className="am-branch" key={b.code} style={{opacity:b.taken ? .5 : 1}}><input type="checkbox" disabled={busy||b.taken} checked={codes.includes(b.code)} onChange={e=>setCodes(old=>e.target.checked?[...old,b.code]:old.filter(c=>c!==b.code))}/> {b.name} · {b.code}{b.taken?' — Already assigned':''}</label>)}</div></>}<div className="am-actions">{mode==='login'&&<button type="button" className="am-secondary" disabled={busy} onClick={()=>{setMode('reset');setPasscode('');setConfirm('');setResetAdmin('');setNotice('');setError('');setShowPass(false);}}>Reset Passcode</button>}<button className="am-primary" disabled={busy||((mode==='register'||mode==='edit')&&!codes.length)}>{busy?'Please wait…':mode==='login'?'Access workspace':mode==='reset'?'Reset passcode':'Save assignments'}</button><button type="button" className="am-secondary" disabled={busy} onClick={()=>{setChosen(null);setError('');setNotice('');setResetAdmin('');setConfirm('');setMode(profile?'report':'login');}}>Cancel</button></div></motion.form></motion.div>}</AnimatePresence></div>;
+    {mode==='report'?<><div className="am-toolbar"><button className="am-btn am-btn-danger" disabled={busy||historicalLoading} onClick={logout}>Logout</button><button className="am-btn am-btn-primary" disabled={busy||historicalLoading} onClick={()=>openSetup(true)}><UserRoundCog size={18}/> Edit Assigned Branches</button><button className="am-btn am-btn-outline" disabled={busy||historicalLoading} onClick={()=>run(loadSnapshot)}>Refresh Report</button></div>{busy?<p>Loading assigned branches…</p>:data?<StreamlitReportPage brand={brand.toUpperCase()} key={profile.id+profile.codes.join(',')} data={data} date={date} historical={historical} historicalLoading={historicalLoading} range={range} setRange={setRange} loadHistorical={loadHistorical}/>:null}</>:<><div className="am-hero"><div><small>{brand.toUpperCase()} / OPERATIONS</small><h2>Area Managers</h2><p>Your branches. Your workspace.</p></div><div><strong>{managers.length}</strong><div>Registered managers</div></div></div><div className="am-profiles">{managers.map(m=><button key={m.id} className="am-profile" onClick={()=>{setChosen(m);setMode('login');setNotice('');setResetAdmin('');setConfirm('');setPasscode('');setError('');setShowPass(false);}}><UsersRound size={28}/><span><b>{m.name}</b><small>{m.count} assigned branches</small></span><ChevronRight size={16}/></button>)}</div>{<button className="am-new" disabled={busy} onClick={()=>{setPasscode('');setConfirm('');setName('');openSetup();}}><UserRoundCog/> New registration</button>}</>}
+    <AnimatePresence>{(chosen||mode==='register'||mode==='edit')&&<motion.div className="am-modal" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}><motion.form className="am-form" initial={{opacity:0,y:20,scale:.96}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0,y:12}} onSubmit={submit}><small>{brand.toUpperCase()} / AREA MANAGERS</small><h2>{mode==='login'?`Welcome, ${chosen?.name}`:mode==='register'?'Create your workspace':mode==='reset'?'Reset passcode':'Edit assigned branches'}</h2>{error&&<p role="alert" style={{color:'#b42318'}}>{error}</p>}{mode==='register'&&<label>Full name<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>}{notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}{mode==='reset'&&<label>Admin authorization password<input required type="password" autoComplete="off" value={resetAdmin} onChange={e=>setResetAdmin(e.target.value)}/></label>}{mode!=='edit'&&<><label>{mode==='reset'?'New personal passcode':'Personal passcode'}<input required type={showPass?'text':'password'} value={passcode} onChange={e=>setPasscode(e.target.value)} autoComplete={mode==='register'||mode==='reset'?'new-password':'current-password'}/></label><button type="button" className="am-secondary" onClick={()=>setShowPass(v=>!v)}>{showPass?'Hide':'Show'} passcode</button></>}{(mode==='register'||mode==='reset')&&<label>Confirm passcode<input required type="password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}{(mode==='register'||mode==='edit')&&<><h3>{codes.length} branches selected</h3><label>Search branches<input value={search} onChange={e=>setSearch(e.target.value)}/></label><div style={{maxHeight:280,overflow:'auto'}}>{branches.filter(b=>`${b.code} ${b.name}`.toLowerCase().includes(search.toLowerCase())).map(b=><label className="am-branch" key={b.code} style={{opacity:b.taken ? .5 : 1}}><input type="checkbox" disabled={busy||b.taken} checked={codes.includes(b.code)} onChange={e=>setCodes(old=>e.target.checked?[...old,b.code]:old.filter(c=>c!==b.code))}/> {b.name} · {b.code}{b.taken?' — Already assigned':''}</label>)}</div></>}<div className="am-actions">{mode==='login'&&<button type="button" className="am-secondary" disabled={busy} onClick={()=>{setMode('reset');setPasscode('');setConfirm('');setResetAdmin('');setNotice('');setError('');setShowPass(false);}}>Reset Passcode</button>}<button className="am-primary" disabled={busy||((mode==='register'||mode==='edit')&&!codes.length)}>{busy?'Please wait…':mode==='login'?'Access workspace':mode==='reset'?'Reset passcode':'Save assignments'}</button><button type="button" className="am-secondary" disabled={busy} onClick={()=>{setChosen(null);setError('');setNotice('');setResetAdmin('');setConfirm('');setMode(profile?'report':'login');}}>Cancel</button></div></motion.form></motion.div>}</AnimatePresence></div>;
 }
 
 export default function BartAdminPortal({
-  onBack,
+  onBack, brand="bart",
 }) {
+  const brandName=brand.toUpperCase();
   // The Streamlit reporting workspace is the default BART Admin landing page.
   // Command Center remains available through the sidebar.
   const [tab, setTab] = useState("streamlit-report-page");
@@ -3912,7 +3917,7 @@ export default function BartAdminPortal({
 
   const [theme, setTheme] = useState(() => {
     try {
-      const saved = window.localStorage.getItem("dam-bart-admin-theme");
+      const saved = window.localStorage.getItem(`dam-${brand}-admin-theme`);
       if (saved === "light" || saved === "dark") return saved;
       return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
     } catch {
@@ -3921,7 +3926,7 @@ export default function BartAdminPortal({
   });
 
   useEffect(() => {
-    try { window.localStorage.setItem("dam-bart-admin-theme", theme); } catch { /* storage disabled */ }
+    try { window.localStorage.setItem(`dam-${brand}-admin-theme`, theme); } catch { /* storage disabled */ }
   }, [theme]);
 
   const [date, setDate] =
@@ -4069,7 +4074,7 @@ export default function BartAdminPortal({
     try {
       const result =
         await getJson(
-          `/api/admin/bart/inventory?date=${encodeURIComponent(
+          `/api/admin/${brand}/inventory?date=${encodeURIComponent(
             date
           )}${
             force
@@ -4111,7 +4116,7 @@ export default function BartAdminPortal({
     try {
       const result =
         await getJson(
-          `/api/admin/bart/manager-mapping${
+          `/api/admin/${brand}/manager-mapping${
             force
               ? "?force=1"
               : ""
@@ -4155,7 +4160,7 @@ export default function BartAdminPortal({
     try {
       const result =
         await getJson(
-          `/api/admin/bart/date-range?start=${encodeURIComponent(
+          `/api/admin/${brand}/date-range?start=${encodeURIComponent(
             range.start
           )}&end=${encodeURIComponent(
             range.end
@@ -4230,6 +4235,7 @@ export default function BartAdminPortal({
     id,
     group
   ) {
+    if(tab==="products" && id!=="products" && sessionStatus==="authenticated")load(false);
     setTab(id);
     setOpenGroup(group);
     setBranch(null);
@@ -4280,6 +4286,7 @@ export default function BartAdminPortal({
     const reports =
       (
         <ReportsWorkspace
+          brandName={brandName}
           tab={tab}
           data={data}
         />
@@ -4367,11 +4374,12 @@ export default function BartAdminPortal({
     }
 
     else if (tab === "area-managers") {
-      body = <AreaManagersWorkspace date={date}/>;
+      body = <AreaManagersWorkspace date={date} brand={brand}/>;
     }
     else if (tab === "streamlit-report-page") {
       body = (
         <StreamlitReportPage
+          brand={brandName}
           data={data}
           date={date}
           historical={historical}
@@ -4452,7 +4460,7 @@ export default function BartAdminPortal({
     }
 
     else if (tab === "top-management") {
-      body = <TopManagement />;
+      body = <TopManagement brand={brand}/>;
     }
 
     else if (special) {
@@ -4501,13 +4509,13 @@ export default function BartAdminPortal({
           <PageHead
             eyebrow={
               meta?.group?.toUpperCase() ||
-              "BART ADMIN"
+              `${brandName} ADMIN`
             }
             title={
               meta?.label ||
               "Workspace"
             }
-            text="This workspace only displays data supported by the current BART Admin source."
+            text={`This workspace only displays data supported by the current ${brandName} Admin source.`}
           />
 
           <Empty text="No unsupported or duplicated analytics are shown here." />
@@ -4535,11 +4543,11 @@ export default function BartAdminPortal({
         <div className="admin-brand">
 
           <div className="brand-mark">
-            B
+            {brandName[0]}
           </div>
 
           <div>
-            <b>BART</b>
+            <b>{brandName}</b>
             <span>
               ADMIN COMMAND
             </span>
@@ -4563,13 +4571,14 @@ export default function BartAdminPortal({
 
         <button type="button" className={`bart-featured-report ${tab === "top-management" ? "active" : ""}`} onClick={() => choose("top-management", "reports")} aria-current={tab === "top-management" ? "page" : undefined}>
           <span className="bart-featured-icon"><FileSpreadsheet size={19}/></span>
-          <span className="bart-featured-copy"><strong>Delivery Note Page</strong><small>BART · All branches</small></span>
+          <span className="bart-featured-copy"><strong>Delivery Note Page</strong><small>{brandName} · All branches</small></span>
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>
 
         <button type="button" className={`bart-featured-report ${tab === "area-managers" ? "active" : ""}`} onClick={() => choose("area-managers", "reports")}>
-          <span className="bart-featured-icon"><FileSpreadsheet size={19}/></span><span className="bart-featured-copy"><strong>Area Managers</strong><small>BART · Assigned branches</small></span><ArrowUpRight size={16}/>
+          <span className="bart-featured-icon"><FileSpreadsheet size={19}/></span><span className="bart-featured-copy"><strong>Area Managers</strong><small>{brandName} · Assigned branches</small></span><ArrowUpRight size={16}/>
         </button>
+        <button type="button" className={`bart-featured-report ${tab === "products" ? "active" : ""}`} onClick={()=>choose("products","reports")}><span className="bart-featured-icon"><FileSpreadsheet size={19}/></span><span className="bart-featured-copy"><strong>Add and Remove Products</strong><small>{brandName} · Stock master</small></span><ArrowUpRight size={16}/></button>
         <nav>
 
           {GROUPS.map(
@@ -4671,13 +4680,7 @@ export default function BartAdminPortal({
 
         </nav>
 
-        <button
-          className="all-brands"
-          onClick={onBack}
-        >
-          <ArrowLeft />
-          ALL BRANDS
-        </button>
+
 
       </aside>
 
@@ -4688,6 +4691,7 @@ export default function BartAdminPortal({
       <main>
 
         <header className="admin-top">
+          <div className="dam-admin-nav"><button onClick={onBack}><ArrowLeft size={16}/> All brands</button>{sessionStatus==="authenticated"&&<button onClick={async()=>{try{await getJson("/api/admin/bart/logout",{method:"POST"});setSessionStatus("unauthenticated");setData(null);setBranch(null);}catch(e){setLoginError(e.message);}}}>Logout</button>}</div>
 
           <button
             className="mobile-nav"
@@ -4703,7 +4707,7 @@ export default function BartAdminPortal({
           <div className="crumb">
 
             <span>
-              DAM UNITED / BART
+              DAM UNITED / {brandName}
             </span>
 
             <b>
@@ -4777,7 +4781,7 @@ export default function BartAdminPortal({
           )}
 
           {tab === "area-managers" ? (
-            <AreaManagersWorkspace date={date}/>
+            <AreaManagersWorkspace date={date} brand={brand}/>
           ) : sessionStatus === "checking" ? (
             <div className="fatal">
               <Database />
@@ -4787,7 +4791,7 @@ export default function BartAdminPortal({
           ) : sessionStatus !== "authenticated" ? (
             <div className="fatal">
               <ShieldAlert />
-              <h2>BART Admin sign in</h2>
+              <h2>{brandName} Admin sign in</h2>
               <p>Enter your existing DAM Admin password to access inventory and reports.</p>
               <form onSubmit={loginAdmin} style={{ display: "grid", gap: 12, width: "min(100%, 380px)", textAlign: "left" }}>
                 <label htmlFor="bart-admin-login-password">Admin password</label>
@@ -4802,14 +4806,17 @@ export default function BartAdminPortal({
                 />
                 {loginError && <p role="alert" className="bart-login-error">{loginError}</p>}
                 <button type="submit" disabled={loginBusy} className="bart-login-submit">
-                  {loginBusy ? "Signing in..." : "Sign in to BART Admin"}
+                  {loginBusy ? "Signing in..." : `Sign in to ${brandName} Admin`}
                 </button>
               </form>
               <button type="button" className="bart-login-submit" style={{background:"#172b4d",color:"#fff",borderRadius:12,padding:"12px 20px",marginTop:12}} onClick={()=>choose("area-managers","reports")}>Area Managers — personal passcode login</button>
             </div>
+          ) : tab === "products" ? (
+            <ProductAdmin brand={brand} onChanged={()=>{setHistorical(null);setData(null);}}/>
           ) : branch && data ? (
 
             <BranchWorkspace
+              brandName={brandName}
               branch={branch}
               data={data}
               onBack={() =>
