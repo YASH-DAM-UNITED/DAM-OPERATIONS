@@ -4,7 +4,7 @@ export function productRows(rows, archived=false) {
   for(let i=1;i<rows.length;i++){
     const r=rows[i]||[], name=String(r[0]??'').trim(), sku=String(r[1]??'').trim().replace(/\s+/g,' ').toUpperCase();
     if(archived){if(name==='ARCHIVE HEADER') {section=String(r[2]);continue;} if(rows[i-1]?.[0]!=='ARCHIVE HEADER')continue;}
-    else if(/^(DAILY|WEEKLY|BAKERY) ITEM(S)?$/i.test(name)){section=name.toUpperCase();continue;}
+    else if(/^(DAILY|WEEKLY|BAKERY) ITEM(S)?$/i.test(name)){section=name.toUpperCase().replace(/ITEMS$/,'ITEM');continue;}
     if(!section||!name||!sku||sku==='-'||/^(ITEM|TOTAL|SKU)$/i.test(name))continue;
     result.push({index:i,item:name,sku,uom:String(r[2]??''),section});
   }return result;
@@ -36,7 +36,7 @@ export function planProducts({stock,archive,stockId,archiveId,stockGrid,archiveG
       const key=p.sku+'|'+p.section;
       if(mode==='add'&&active.some(x=>x.sku===p.sku||x.item.toUpperCase()===p.item.toUpperCase())){if(active.some(x=>x.sku===p.sku&&x.item===p.item&&x.uom===p.uom&&x.section===p.section))continue;throw Error('Conflicting active SKU or item name.');}
       if(seen.has(key))throw Error('Active or duplicate archived SKU in the same section; review manually.');seen.add(key);
-      const sectionIndex=stock.findIndex(r=>String(r[0]).trim().toUpperCase()===p.section);
+      const sectionIndex=stock.findIndex(r=>String(r[0]).trim().toUpperCase().replace(/ITEMS$/,'ITEM')===p.section);
       if(sectionIndex<0)throw Error('Target section missing: '+p.section);
       let values=[p.item,p.sku,p.uom];
       if(mode==='restore'){

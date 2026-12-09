@@ -7620,6 +7620,15 @@ async function productAdminApi(request,env,url,brand,action){
     const directory=rawDirectory.map(b=>({...b,sheetId:b.sheetId||b.sheet_id}));
     if(!directory.length||directory.some(b=>!b.sheetId)||new Set(directory.map(b=>b.code)).size!==directory.length||new Set(directory.map(b=>b.sheetId)).size!==directory.length)throw Error('Invalid or duplicate branch directory.');
     if(action==='branches'&&request.method==='GET')return jsonResponse({success:true,branches:directory.map(({code,name})=>({code,name}))});
+    if(action==='catalog'&&request.method==='GET'){
+      const entries=await Promise.all(directory.map(async b=>{
+        const key=brand==='bart'?`admin:stock:${b.code}`:`streamlit:${brand}:stocks:${b.code}`;
+        const rows=adminCacheGet(key) ?? (ADMIN_INFLIGHT.has(key)?await ADMIN_INFLIGHT.get(key).catch(()=>null):null);
+        const archived=adminCacheGet(`products:archive:${brand}:${b.code}`);
+        return {code:b.code,name:b.name,available:!!rows,active:productRows(rows||[]),archived:productRows(archived||[],true),archiveAvailable:archived!==null};
+      }));
+      return jsonResponse({success:true,entries});
+    }
     const body=request.method==='POST'?await request.json():{};
     const branch=directory.find(b=>b.code===(body.code||url.searchParams.get('code')));if(!branch)throw Error('Unknown branch.');
     const stockKey=brand==='bart'?`admin:stock:${branch.code}`:`streamlit:${brand}:stocks:${branch.code}`;
@@ -7678,7 +7687,7 @@ async function productAdminApi(request,env,url,brand,action){
       BRAND_ITEMS_CACHE.delete('rows:'+branch.sheetId); BART_ITEMS_CACHE.delete('rows:'+branch.code);
       smartCacheDelete(`stock-sheet:${branch.code}`);smartCacheDelete(`stock-view:${branch.code}`);smartCacheDeletePrefix(`stock-record:${branch.code}:`);smartCacheDeletePrefix(`transfer-init:${branch.code}:`);
     }
-    return jsonResponse({success:true,count:plan.count,status:plan.count?'Updated':'No changes needed'});
+    return jsonResponse({success:true,count:plan.count,status:plan.count?'Updated':'No changes needed',active:productRows(adminCacheGet(stockKey)||stock),archived:productRows(adminCacheGet(archiveKey)||archive,true)});
   }catch(e){return jsonResponse({success:false,message:e.message},409);}
 }
 
@@ -7694,7 +7703,7 @@ export default {
         request.url
       );
 
-    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|archive|apply)$/);
+    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|catalog|archive|apply)$/);
     if(productRoute)return productAdminApi(request,env,url,productRoute[1],productRoute[2]);
     if (url.pathname.startsWith('/api/admin/top-management/')) {
       return handleTopManagement(request, env, {
