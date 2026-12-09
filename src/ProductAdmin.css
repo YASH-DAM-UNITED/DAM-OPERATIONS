@@ -16,3 +16,5 @@
 :is(.product-admin,.dam-admin-nav) button:focus-visible{outline:3px solid var(--pa-focus)!important;outline-offset:3px}
 .bart-admin[data-theme=dark] .product-admin .pa-error{background:#49252b;color:#fecaca}.bart-admin[data-theme=dark] .product-admin .pa-ok{background:#173c32;color:#bbf7d0}.bart-admin[data-theme=dark] .product-admin .pa-progress{background:#203a58;color:#bfdbfe}
 .product-admin button.active.active:disabled{background:var(--pa-disabled-bg)!important;color:var(--pa-disabled-fg)!important;border-color:var(--pa-btn-border)!important}
+
+.pa-header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.product-admin .pa-header-actions select{width:auto;min-width:160px;flex:1;background:var(--pa-btn-bg);color:var(--pa-btn-fg);border-color:var(--pa-btn-border)}.pa-header-actions button{white-space:nowrap}.product-admin .pa-header-actions select:focus-visible{outline:3px solid var(--pa-focus);outline-offset:2px}@media(max-width:600px){.pa-header-actions{width:100%}.pa-header-actions select,.pa-header-actions button{flex:1}}

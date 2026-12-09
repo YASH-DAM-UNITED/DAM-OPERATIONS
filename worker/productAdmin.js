@@ -1,11 +1,20 @@
 // Archive blocks retain the original date headings and complete effective cell values.
+function sectionHeading(row) {
+  const cells=(row||[]).slice(0,3).map(v=>String(v??'').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/\s+/g,' ').trim());
+  if(cells[0]&&cells[1]&&cells[2])return '';
+  for(const text of [...cells,cells.join(' ')]){
+    const m=text.match(/^(?:\W|\d)*(DAILY|WEEKLY|BAKERY)[\s_–—-]+ITEMS?\b[\s:–—()\d-]*$/i);
+    if(m)return m[1].toUpperCase()+' ITEM';
+  }
+  return '';
+}
 export function productRows(rows, archived=false) {
-  let section=''; const result=[];
-  for(let i=1;i<rows.length;i++){
+  let section='UNCATEGORIZED'; const result=[];
+  for(let i=archived?1:0;i<rows.length;i++){
     const r=rows[i]||[], name=String(r[0]??'').trim(), sku=String(r[1]??'').trim().replace(/\s+/g,' ').toUpperCase();
     if(archived){if(name==='ARCHIVE HEADER') {section=String(r[2]);continue;} if(rows[i-1]?.[0]!=='ARCHIVE HEADER')continue;}
-    else if(/^(DAILY|WEEKLY|BAKERY) ITEM(S)?$/i.test(name)){section=name.toUpperCase().replace(/ITEMS$/,'ITEM');continue;}
-    if(!section||!name||!sku||sku==='-'||/^(ITEM|TOTAL|SKU)$/i.test(name))continue;
+    else {const heading=sectionHeading(r);if(heading){section=heading;continue;}}
+    if(!name||!sku||sku==='-'||/^(ITEM(?: NAME)?|PRODUCT(?: NAME)?|TOTAL|SKU|SUBTOTAL)$/i.test(name)||/^(SKU|UOM)$/i.test(sku))continue;
     result.push({index:i,item:name,sku,uom:String(r[2]??''),section});
   }return result;
 }
@@ -16,7 +25,7 @@ const put=(id,i,r)=>({updateCells:{start:{sheetId:id,rowIndex:i,columnIndex:0},r
 const insert=(id,i)=>({insertDimension:{range:{sheetId:id,dimension:'ROWS',startIndex:i,endIndex:i+1},inheritFromBefore:true}});
 export function planProducts({stock,archive,stockId,archiveId,stockGrid,archiveGrid,mode,skus,item}){
   const active=productRows(stock), removed=productRows(archive,true), requests=[]; let count=0;
-  if(!stock[0]||!active.length && !stock.some(r=>/^(DAILY|WEEKLY|BAKERY) ITEM(S)?$/i.test(String(r[0]))))throw Error('Unrecognized Stocks layout. No changes made.');
+  if(!stock[0]||!active.length && !stock.some(r=>sectionHeading(r)))throw Error('Unrecognized Stocks layout. No changes made.');
   if(archive.length && archive[0]?.[0]!=='DAM PRODUCT ARCHIVE v1')throw Error('Existing Deleted products tab has an unknown layout. No changes made.');
   if(mode==='remove'){
     const matches=active.filter(p=>skus.includes(p.sku)); if(!matches.length)return {requests,count};
@@ -36,7 +45,7 @@ export function planProducts({stock,archive,stockId,archiveId,stockGrid,archiveG
       const key=p.sku+'|'+p.section;
       if(mode==='add'&&active.some(x=>x.sku===p.sku||x.item.toUpperCase()===p.item.toUpperCase())){if(active.some(x=>x.sku===p.sku&&x.item===p.item&&x.uom===p.uom&&x.section===p.section))continue;throw Error('Conflicting active SKU or item name.');}
       if(seen.has(key))throw Error('Active or duplicate archived SKU in the same section; review manually.');seen.add(key);
-      const sectionIndex=stock.findIndex(r=>String(r[0]).trim().toUpperCase().replace(/ITEMS$/,'ITEM')===p.section);
+      const sectionIndex=stock.findIndex(r=>sectionHeading(r)===p.section);
       if(sectionIndex<0)throw Error('Target section missing: '+p.section);
       let values=[p.item,p.sku,p.uom];
       if(mode==='restore'){
