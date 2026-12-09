@@ -5861,10 +5861,7 @@ const ADMIN_MISC_SKUS = new Set([
 function adminCacheGet(key) {
   const hit = ADMIN_CACHE.get(key);
   if (!hit) return null;
-  if (hit.expiresAt <= Date.now()) {
-    ADMIN_CACHE.delete(key);
-    return null;
-  }
+  // Admin snapshots are retained until an explicit refresh.
   return hit.value;
 }
 
@@ -5882,7 +5879,12 @@ async function adminCached(key, ttl, force, factory) {
     return { value: await ADMIN_INFLIGHT.get(key), source: "COALESCED" };
   }
   const promise = (async () => {
-    const value = await factory();
+    let value;
+    try { value = await factory(); } catch (error) {
+      const previous = adminCacheGet(key);
+      if (previous !== null) return previous;
+      throw error;
+    }
     adminCacheSet(key, value, ttl);
     return value;
   })();
@@ -7612,12 +7614,24 @@ async function productAdminApi(request,env,url,brand,action){
   if(!await verifyAdminSession(request,env))return jsonResponse({success:false,message:'Admin sign-in required.'},401);
   try{
     const scoped=dnGoogleEnv(env,brand);
-    const directory=brand==='bart'?await adminReadBartMaster(env):await brandItemsBranches(env,brand);
-    if(brand==='bart'&&action==='branches'){const raw=await adminGetSheetValues(env,env.MASTER_SHEET_ID,'Sheet1!A:Z');const h=raw[0].map(normalizeHeader);const ci=h.indexOf('branchcode'),si=h.indexOf('sheetid'),ni=h.indexOf('branchname');if(raw.slice(1).some(r=>String(r[ci]||'').trim().toUpperCase().startsWith('B')&&(!r[si]||!r[ni])))throw Error('BART master has branches missing name or spreadsheet ID.');}
-    if(!directory.length||new Set(directory.map(b=>b.code)).size!==directory.length||new Set(directory.map(b=>b.sheetId)).size!==directory.length)throw Error('Invalid or duplicate branch directory.');
+    const masterKey=brand==='bart'?'admin:master:bart':`streamlit:${brand}:master`;
+    const rawDirectory=adminCacheGet(masterKey) ?? (ADMIN_INFLIGHT.has(masterKey)?await ADMIN_INFLIGHT.get(masterKey):null);
+    if(!rawDirectory)throw Error('Stock directory not cached. Open Streamlit Report and refresh if needed.');
+    const directory=rawDirectory.map(b=>({...b,sheetId:b.sheetId||b.sheet_id}));
+    if(!directory.length||directory.some(b=>!b.sheetId)||new Set(directory.map(b=>b.code)).size!==directory.length||new Set(directory.map(b=>b.sheetId)).size!==directory.length)throw Error('Invalid or duplicate branch directory.');
     if(action==='branches'&&request.method==='GET')return jsonResponse({success:true,branches:directory.map(({code,name})=>({code,name}))});
     const body=request.method==='POST'?await request.json():{};
     const branch=directory.find(b=>b.code===(body.code||url.searchParams.get('code')));if(!branch)throw Error('Unknown branch.');
+    const stockKey=brand==='bart'?`admin:stock:${branch.code}`:`streamlit:${brand}:stocks:${branch.code}`;
+    const archiveKey=`products:archive:${brand}:${branch.code}`;
+    if(action==='branch'&&request.method==='GET'){
+      const rows=adminCacheGet(stockKey) ?? (ADMIN_INFLIGHT.has(stockKey)?await ADMIN_INFLIGHT.get(stockKey):null);
+      if(!rows)throw Error('Stock snapshot unavailable. Refresh Streamlit Report.');
+      return jsonResponse({success:true,active:productRows(rows),archived:productRows(adminCacheGet(archiveKey)||[],true)});
+    }
+    if(action==='archive'&&request.method==='GET'&&url.searchParams.get('force')!=='1'){
+      const cached=adminCacheGet(archiveKey);if(cached!==null)return jsonResponse({success:true,archived:productRows(cached,true)});
+    }
     const base='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(branch.sheetId);
     const account=brand==='bart'?getAdminGoogleAccounts(env)[0]:getGoogleAccounts(scoped)[0];
     const token=await getGoogleAccessToken(account);
@@ -7625,6 +7639,12 @@ async function productAdminApi(request,env,url,brand,action){
     const meta=await google('?fields=sheets.properties(sheetId,title,gridProperties),namedRanges(namedRangeId,name)');
     const st=meta.sheets.find(x=>x.properties.title==='Stocks')?.properties, ar=meta.sheets.find(x=>x.properties.title==='Deleted products')?.properties;
     if(!st)throw Error('Stocks tab missing.');
+    if(action==='archive'&&request.method==='GET'){
+      const archive=ar?(await google('/values/'+encodeURIComponent("'Deleted products'")+'?valueRenderOption=UNFORMATTED_VALUE')).values||[]:[];
+      if(archive.length&&archive[0]?.[0]!=='DAM PRODUCT ARCHIVE v1')throw Error('Unknown archive layout.');
+      adminCacheSet(archiveKey,archive,ADMIN_TTL.STOCK_SHEET);
+      return jsonResponse({success:true,archived:productRows(archive,true)});
+    }
     const ranges=['Stocks',...(ar?["'Deleted products'"]:[])];
     const values=await google('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&'+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&'));
     const stock=values.valueRanges[0].values||[],archive=values.valueRanges[1]?.values||[];
@@ -7641,7 +7661,22 @@ async function productAdminApi(request,env,url,brand,action){
       const guard=meta.namedRanges?.find(r=>r.name==='DAM_PRODUCT_REVISION');
       const revision={addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:'DAM_PRODUCT_REVISION',range:{sheetId:st.sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}};
       await google(':batchUpdate',{requests:[...(guard?[{deleteNamedRange:{namedRangeId:guard.namedRangeId}}]:[]),revision,...plan.requests]});
-      clearAdminCache(); SMART_CACHE.clear(); BRAND_ITEMS_CACHE.delete('rows:'+branch.sheetId); if(typeof BART_ITEMS_CACHE!=='undefined')BART_ITEMS_CACHE.clear();
+      // Replay committed row changes locally; preserve the formatted date headings used by reports.
+      const decode=r=>r.values.map(c=>{const v=c.userEnteredValue||{};return v.stringValue??v.numberValue??v.boolValue??'';});
+      const nextStock=stock.map(r=>r.slice()),nextArchive=archive.map(r=>r.slice());
+      for(const req of plan.requests){
+        if(req.deleteDimension){const r=req.deleteDimension.range;(r.sheetId===st.sheetId?nextStock:nextArchive).splice(r.startIndex,r.endIndex-r.startIndex);}
+        if(req.insertDimension){const r=req.insertDimension.range;nextStock.splice(r.startIndex,0,[]);}
+        if(req.updateCells){const r=req.updateCells;nextStock[r.start.rowIndex]=decode(r.rows[0]);}
+        if(req.appendCells)nextArchive.push(...req.appendCells.rows.map(decode));
+      }
+      // Sheets returns unformatted date serials for writes; reports expect ISO dates.
+      nextStock[0]=nextStock[0].map((v,i)=>i>=3&&typeof v==='number'?new Date(Date.UTC(1899,11,30)+v*86400000).toISOString().slice(0,10):v);
+      adminCacheSet(stockKey,nextStock,ADMIN_TTL.STOCK_SHEET);
+      adminCacheSet(archiveKey,nextArchive,ADMIN_TTL.STOCK_SHEET);
+      for(const key of ADMIN_CACHE.keys())if(brand==='bart'?key.startsWith('admin:inventory:'):key.startsWith(`streamlit:${brand}:inventory:`)||key.startsWith(`streamlit:${brand}:history:`))ADMIN_CACHE.delete(key);
+      BRAND_ITEMS_CACHE.delete('rows:'+branch.sheetId); BART_ITEMS_CACHE.delete('rows:'+branch.code);
+      smartCacheDelete(`stock-sheet:${branch.code}`);smartCacheDelete(`stock-view:${branch.code}`);smartCacheDeletePrefix(`stock-record:${branch.code}:`);smartCacheDeletePrefix(`transfer-init:${branch.code}:`);
     }
     return jsonResponse({success:true,count:plan.count,status:plan.count?'Updated':'No changes needed'});
   }catch(e){return jsonResponse({success:false,message:e.message},409);}
@@ -7659,7 +7694,7 @@ export default {
         request.url
       );
 
-    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|apply)$/);
+    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|archive|apply)$/);
     if(productRoute)return productAdminApi(request,env,url,productRoute[1],productRoute[2]);
     if (url.pathname.startsWith('/api/admin/top-management/')) {
       return handleTopManagement(request, env, {
