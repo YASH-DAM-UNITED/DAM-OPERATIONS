@@ -1,15 +1,16 @@
 // Archive blocks retain the original date headings and complete effective cell values.
 function sectionHeading(row) {
-  const cells=(row||[]).slice(0,3).map(v=>String(v??'').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/\s+/g,' ').trim());
-  if(cells[0]&&cells[1]&&cells[2])return '';
-  for(const text of [...cells,cells.join(' ')]){
-    const m=text.match(/^(?:\W|\d)*(DAILY|WEEKLY|BAKERY)[\s_–—-]+ITEMS?\b[\s:–—()\d-]*$/i);
-    if(m)return m[1].toUpperCase()+' ITEM';
-  }
-  return '';
+  const text=(row||[]).map(v=>String(v??'').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[\s_–—-]+/g,' ').trim()).join(' ');
+  const m=text.match(/\b(DAILY|WEEKLY|BAKERY)\s+ITEMS?\b/i);
+  return m ? m[1].toUpperCase()+' ITEM' : '';
+}
+// Existing Stocks layout: daily products precede the first weekly/bakery heading.
+function implicitDaily(rows) {
+  const first=rows.findIndex(r=>sectionHeading(r));
+  return first>=0 && sectionHeading(rows[first])!=='DAILY ITEM' && rows.slice(0,first).some(r=>r?.[0]&&r?.[1]&&!/^(SKU|UOM)$/i.test(String(r[1]).trim()));
 }
 export function productRows(rows, archived=false) {
-  let section='UNCATEGORIZED'; const result=[];
+  let section=!archived&&implicitDaily(rows)?'DAILY ITEM':'UNCATEGORIZED'; const result=[];
   for(let i=archived?1:0;i<rows.length;i++){
     const r=rows[i]||[], name=String(r[0]??'').trim(), sku=String(r[1]??'').trim().replace(/\s+/g,' ').toUpperCase();
     if(archived){if(name==='ARCHIVE HEADER') {section=String(r[2]);continue;} if(rows[i-1]?.[0]!=='ARCHIVE HEADER')continue;}
@@ -46,14 +47,16 @@ export function planProducts({stock,archive,stockId,archiveId,stockGrid,archiveG
       if(mode==='add'&&active.some(x=>x.sku===p.sku||x.item.toUpperCase()===p.item.toUpperCase())){if(active.some(x=>x.sku===p.sku&&x.item===p.item&&x.uom===p.uom&&x.section===p.section))continue;throw Error('Conflicting active SKU or item name.');}
       if(seen.has(key))throw Error('Active or duplicate archived SKU in the same section; review manually.');seen.add(key);
       const sectionIndex=stock.findIndex(r=>sectionHeading(r)===p.section);
-      if(sectionIndex<0)throw Error('Target section missing: '+p.section);
+      const implicitIndex=sectionIndex<0&&p.section==='DAILY ITEM'&&implicitDaily(stock)?active.find(x=>x.section==='DAILY ITEM')?.index:undefined;
+      if(sectionIndex<0&&implicitIndex===undefined)throw Error('Target section missing: '+p.section);
+      const targetIndex=sectionIndex>=0?sectionIndex+1:implicitIndex;
       let values=[p.item,p.sku,p.uom];
       if(mode==='restore'){
         const source=archive[p.index], headers=archive[p.index-1]; values=source.slice(0,3);
         for(let c=3;c<source.length;c++){if(source[c]===''||source[c]==null)continue;const h=headers[c];const matches=stock[0].map((v,i)=>i>=3&&v===h?i:-1).filter(i=>i>=0);if(h==null||h===''||matches.length!==1)throw Error('Historical date column missing or ambiguous; archive retained.');values[matches[0]]=source[c];}
         values=Array.from(values,v=>v??'');
       }
-      inserts.push({index:sectionIndex+1,values,p});
+      inserts.push({index:targetIndex,values,p});
     }
     for(const x of inserts.sort((a,b)=>b.index-a.index)){requests.push(insert(stockId,x.index),put(stockId,x.index,x.values));}
     if(mode==='restore')for(const x of inserts.sort((a,b)=>b.p.index-a.p.index))requests.push(del(archiveId,x.p.index-1,2));
