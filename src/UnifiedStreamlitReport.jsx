@@ -40,7 +40,7 @@ function buildReport(XLSX, date, snapshots, selections) {
     XLSX.utils.sheet_add_aoa(ws,[[`${brand.toUpperCase()} STOCK REPORT | ${humanDate}`]],{origin:{r:cursor,c:0}});
     merges.push({s:{r:cursor,c:0},e:{r:cursor,c:count-1}});cursor++;
     const head=cursor;
-    XLSX.utils.sheet_add_aoa(ws,[['Branch Code','Branch Name',...selected.map(r=>r.sku||'–')]],{origin:{r:cursor,c:0}});cursor++;
+    XLSX.utils.sheet_add_aoa(ws,[['Branch Code','Branch Name',...selected.map(r=>[r.sku||'–',r.name].filter(Boolean).join('\n'))]],{origin:{r:cursor,c:0}});cursor++;
     for(const b of snap.branches){
       XLSX.utils.sheet_add_aoa(ws,[[b.code,b.name,...selected.map(r=>r.values[b.name])]],{origin:{r:cursor,c:0}});cursor++;
     }
@@ -49,20 +49,21 @@ function buildReport(XLSX, date, snapshots, selections) {
       const vals=snap.branches.map(b=>r.values[b.name]);
       return vals.every(v=>v!==null) ? vals.reduce((a,v)=>a+v,0) : null;
     })]],{origin:{r:cursor,c:0}});cursor++;
-    sections.push({titleRow,head,total,count});
+    const headerLines=Math.max(1,...selected.map(r=>1+(r.name?r.name.split(/\s+/).reduce((lines,word)=>{const last=lines.length-1;if(lines[last]&&lines[last].length+1+word.length<=13)lines[last]+=' '+word;else lines.push(word);return lines;},[]).reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/13)),0):0)));
+    sections.push({titleRow,head,total,count,headerLines});
     cursor+=2;
   }
   merges.push({s:{r:0,c:0},e:{r:0,c:maxCols-1}},{s:{r:1,c:0},e:{r:1,c:maxCols-1}});
   for(const section of sections){
-    const {titleRow,head,total,count}=section;
+    const {titleRow,head,total,count,headerLines}=section;
     for(let r=titleRow;r<=total;r++)for(let c=0;c<count;c++){
       const addr=XLSX.utils.encode_cell({r,c});
       if(!ws[addr])ws[addr]={t:'z'};
       const isTitle=r===titleRow;const isHead=r===head;const isTotal=r===total;
-      ws[addr].s={border,alignment:{vertical:'center',horizontal:c<=1?'left':'center'},font:{name:'Aptos',sz:isTitle?15:10,bold:isTitle||isHead||isTotal,color:{rgb:isTitle||isHead?'FFFFFF':'152438'}},fill:{fgColor:{rgb:isTitle?'193A60':isHead?'345F89':isTotal?'E3EBF5':'FFFFFF'}}};
+      ws[addr].s={border,alignment:{vertical:'center',horizontal:c<=1?'left':'center',wrapText:isHead&&c>=2},font:{name:'Aptos',sz:isTitle?15:10,bold:isTitle||isHead||isTotal,color:{rgb:isTitle||isHead?'FFFFFF':'152438'}},fill:{fgColor:{rgb:isTitle?'193A60':isHead?'345F89':isTotal?'E3EBF5':'FFFFFF'}}};
       if(typeof ws[addr].v==='number')ws[addr].z='0.##';
     }
-    ws['!rows'] ||= [];ws['!rows'][titleRow]={hpt:30};ws['!rows'][head]={hpt:25};
+    ws['!rows'] ||= [];ws['!rows'][titleRow]={hpt:30};ws['!rows'][head]={hpt:Math.max(25,headerLines*14+8)};
   }
   for(const r of [0,1])for(let c=0;c<maxCols;c++){
     const addr=XLSX.utils.encode_cell({r,c});if(!ws[addr])ws[addr]={t:'z'};
@@ -153,7 +154,7 @@ export default function UnifiedStreamlitReport({onBack}) {
         </div>
         <section className="unified-preview"><div className="unified-preview-head"><div><h2>Combined report preview</h2><p>One worksheet · Three bordered tables · Reporting date {date}</p></div><button className="unified-primary" disabled={!canExport||exporting} onClick={exportReport}><Download size={17}/>{exporting?'Preparing Excel…':'Download Combined Excel'}</button></div>
           {!canExport&&<p className="unified-alert"><AlertTriangle size={16}/> Select at least one item in each brand. All three brands, their branches and selected quantities must load successfully before export. Missing quantities are not treated as zero.</p>}
-          {BRANDS.map(brand=><div className="unified-table-block" key={brand}><h3>{brand.toUpperCase()} STOCK REPORT — {date}</h3><div className="unified-scroll"><table><thead><tr><th>Branch Code</th><th>Branch Name</th>{picked[brand].map(r=><th key={identity(r)} title={r.name}>{r.sku||'–'}</th>)}</tr></thead><tbody>{normalized[brand].branches.map(b=><tr key={b.code||b.name}><th>{b.code}</th><th>{b.name}</th>{picked[brand].map(r=><td key={identity(r)}>{displayQuantity(r.values[b.name])}</td>)}</tr>)}<tr className="unified-total"><th>TOTAL</th><th></th>{picked[brand].map(r=>{const values=normalized[brand].branches.map(b=>r.values[b.name]);return <td key={identity(r)}>{values.every(v=>v!==null)?displayQuantity(values.reduce((a,b)=>a+b,0)):'—'}</td>})}</tr></tbody></table></div></div>)}
+          {BRANDS.map(brand=><div className="unified-table-block" key={brand}><h3>{brand.toUpperCase()} STOCK REPORT — {date}</h3><div className="unified-scroll"><table><thead><tr><th>Branch Code</th><th>Branch Name</th>{picked[brand].map(r=><th key={identity(r)} title={r.name} className="unified-product-heading"><span>{r.sku||'–'}</span><span>{r.name}</span></th>)}</tr></thead><tbody>{normalized[brand].branches.map(b=><tr key={b.code||b.name}><th>{b.code}</th><th>{b.name}</th>{picked[brand].map(r=><td key={identity(r)}>{displayQuantity(r.values[b.name])}</td>)}</tr>)}<tr className="unified-total"><th>TOTAL</th><th></th>{picked[brand].map(r=>{const values=normalized[brand].branches.map(b=>r.values[b.name]);return <td key={identity(r)}>{values.every(v=>v!==null)?displayQuantity(values.reduce((a,b)=>a+b,0)):'—'}</td>})}</tr></tbody></table></div></div>)}
         </section>
         <section className="unified-detail"><div className="unified-preview-head"><div><h2>Detailed Streamlit reporting</h2><p>Open the original reporting tools for inventory search, categories, daily/weekly stock and date-range movement.</p></div><button className="unified-button" onClick={()=>setDetailOpen(v=>!v)}>{detailOpen?'Hide details':'Open detailed reports'}</button></div>{detailOpen&&<><div className="unified-tabs">{BRANDS.map(b=><button key={b} className={activeBrand===b?'active':''} onClick={()=>setActiveBrand(b)}>{b.toUpperCase()}</button>)}</div>{snapshots[activeBrand]&&<StreamlitReportPage key={activeBrand} brand={activeBrand.toUpperCase()} data={snapshots[activeBrand]} date={date} historical={history[activeBrand]} historicalLoading={historyLoading} range={range} setRange={v=>setRanges(old=>({...old,[activeBrand]:typeof v==='function'?v(old[activeBrand]):v}))} loadHistorical={loadHistorical}/>}</>}</section>
       </>}
