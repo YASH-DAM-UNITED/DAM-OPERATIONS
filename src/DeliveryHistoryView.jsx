@@ -94,9 +94,26 @@ const FILTERS = [
 
 /* ---------------------------------------------------------------- component */
 
-function NoteCard({ h, index }) {
+function NoteCard({ h, index, onSave }) {
   const [open, setOpen] = useState(false);
   const [showOcr, setShowOcr] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
+  const fields = [ ["deliveryNoteNo","Delivery note number"], ["deliveryDate","Delivery date (DD/MM/YYYY)"], ["supplier","Supplier"], ["submittedBy","Staff name"], ["orderType","Order type"] ];
+  function beginEdit() {
+    setMessage(""); setFailed(false);
+    setDraft({...Object.fromEntries(fields.map(([k])=>[k,h[k]||""])), items:parseItems(h.items).map(x=>({ordered:x.ordered,delivered:x.delivered,qty:x.qty}))});
+  }
+  async function saveEdit(e) {
+    e.preventDefault(); setSaving(true); setMessage(""); setFailed(false);
+    try { await onSave(h,draft); setDraft(null); setMessage("Delivery note updated successfully."); }
+    catch(err) { setFailed(true); setMessage(err.message); }
+    finally { setSaving(false); }
+  }
+  function changeQty(i,k,v) { setDraft(d=>({...d,items:d.items.map((x,j)=>j===i?{...x,[k]:v}:x)})); }
+
   const items = useMemo(() => parseItems(h.items), [h.items]);
   const d = parseDate(h.deliveryDate) || parseDate(h.date);
   const short = items.filter((x) => x.delta !== null && x.delta < 0).length;
@@ -140,6 +157,16 @@ function NoteCard({ h, index }) {
 
       {open && (
         <div className="dhx-body">
+          {message && <p role={failed?"alert":"status"} className={failed?"dhx-edit-error":"dhx-edit-success"}>{message}</p>}
+          {!draft && <button type="button" className="dhx-btn solid" onClick={beginEdit}>Edit delivery note</button>}
+          {draft && <form className="dhx-edit" onSubmit={saveEdit}>
+            <fieldset disabled={saving}>
+              <div className="dhx-edit-fields">{fields.map(([k,label])=><label key={k}>{label}{k==="orderType"?<select required value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}><option value="">Select order type</option>{["Dry Order","Food Order","Bakery Order"].map(t=><option key={t}>{t}</option>)}</select>:<input required={k!=="supplier"} value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}/>}</label>)}</div>
+              <div className="dhx-table-wrap"><table className="dhx-table"><thead><tr><th>Product (locked)</th><th>UOM</th><th>Ordered / Qty</th><th>Delivered</th></tr></thead><tbody>{items.map((x,i)=><tr key={i}><td><b>{x.item}</b><small>{x.sku}</small></td><td>{x.uom}</td>{x.qty!==""?<><td><input aria-label={`Quantity ${x.item}`} inputMode="decimal" value={draft.items[i].qty} onChange={e=>changeQty(i,"qty",e.target.value)}/></td><td>—</td></>:<>{["ordered","delivered"].map(k=><td key={k}><input aria-label={`${k} ${x.item}`} inputMode="decimal" value={draft.items[i][k]} onChange={e=>changeQty(i,k,e.target.value)}/></td>)}</>}</tr>)}</tbody></table></div>
+              <div className="dhx-edit-actions"><button type="button" className="dhx-btn ghost" onClick={()=>{setDraft(null);setMessage("");}}>Cancel</button><button className="dhx-btn solid" type="submit">{saving?"Saving…":"Submit Changes"}</button></div>
+            </fieldset>
+          </form>}
+
           <div className="dhx-facts">
             <div><small>Delivery date</small><strong>{h.deliveryDate || "—"}</strong></div>
             <div><small>Submitted</small><strong>{h.date || "—"}</strong></div>
@@ -204,7 +231,7 @@ function NoteCard({ h, index }) {
   );
 }
 
-export default function DeliveryHistoryView({ branchLabel, history, busy, error, onBack, onRefresh }) {
+export default function DeliveryHistoryView({ branchLabel, history, busy, error, onBack, onRefresh, onSave }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
 
@@ -308,7 +335,7 @@ export default function DeliveryHistoryView({ branchLabel, history, busy, error,
           <>
             <p className="dhx-count">Showing <b>{filtered.length}</b> of {history.length} delivery notes</p>
             <div className="dhx-list">
-              {filtered.map((h, i) => <NoteCard key={h.transactionId || i} h={h} index={i} />)}
+              {filtered.map((h, i) => <NoteCard key={h.transactionId || i} h={h} index={i} onSave={onSave} />)}
             </div>
           </>
         )}

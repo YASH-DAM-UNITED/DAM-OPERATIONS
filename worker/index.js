@@ -7803,7 +7803,7 @@ export default {
       }
 
 
-      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history)$/);
+      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history|edit)$/);
       const deliveryBrand = deliveryRouteMatch?.[1] || null;
       const deliveryRoute = deliveryRouteMatch?.[2] || null;
       const deliveryEnv = deliveryRouteMatch ? dnGoogleEnv(env, deliveryBrand) : env;
@@ -7811,6 +7811,34 @@ export default {
          BART DELIVERY NOTES — AZURE AI VISION
       ====================================================== */
 
+      if (deliveryRoute === "edit" && request.method === "POST") {
+        const body=await request.json().catch(()=>({}));
+        const code=String(body.branch||"").trim().toUpperCase();
+        const claims=deliveryBrand==="bart"?await bartItemClaims(request,env):await brandItemClaims(request,env,deliveryBrand);
+        if(!claims||claims.role!=="staff"||String(claims.branch).toUpperCase()!==code)return jsonResponse({success:false,message:"Session expired or branch access denied. Sign in again."},403);
+        const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
+        if(!branch)return jsonResponse({success:false,message:"Branch not found."},404);
+        const rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:L");
+        const matches=rows.map((r,i)=>({r,i})).filter(x=>x.r[1]===body.transactionId);
+        if(matches.length!==1)return jsonResponse({success:false,message:"Delivery note not uniquely found."},409);
+        const {r,i}=matches[0];
+        const keys=["date","transactionId","branch","deliveryNoteNo","deliveryDate","supplier","pageCount","itemCount","items","submittedBy","ocr","orderType"];
+        if(keys.some((k,j)=>String(body.original?.[k]??"")!==String(r[j]??"")))return jsonResponse({success:false,message:"Record changed. Refresh history before editing."},409);
+        const c=body.changes||{}; const no=String(c.deliveryNoteNo||"").trim(), date=String(c.deliveryDate||"").trim(), staff=String(c.submittedBy||"").trim(), supplier=String(c.supplier||"").trim(), order=String(c.orderType||"");
+        const m=date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);const iso=m?`${m[3]}-${m[2]}-${m[1]}`:"";const dt=new Date(iso+"T00:00:00Z");
+        if(!no||no.length>120||!staff||staff.length>120||supplier.length>250||!m||!Number.isFinite(dt.getTime())||dt.toISOString().slice(0,10)!==iso||!["Dry Order","Food Order","Bakery Order"].includes(order))return jsonResponse({success:false,message:"Check note number, staff name, order type and delivery date."},400);
+        if(rows.some((x,j)=>j!==i&&dnNormalize(x[3])===dnNormalize(no)))return jsonResponse({success:false,message:"Delivery note number already exists."},409);
+        const lines=String(r[8]||"").split(/\r?\n/).filter(x=>x.trim());
+        if(!Array.isArray(c.items)||c.items.length!==lines.length)return jsonResponse({success:false,message:"Product rows cannot be changed."},400);
+        let updated;
+        try { updated=lines.map((line,j)=>line.split(/(\s+\|\s+)/).map(part=>{const match=part.match(/^(ORDERED|DELIVERED|QTY):\s*(.*)$/);if(!match)return part;const key=match[1].toLowerCase();const v=String(c.items[j]?.[key]??"").trim();if(v!==match[2].trim()&&!/^\d+(?:[.,]\d+)?$/.test(v))throw Error("Enter valid non-negative quantities.");return v===match[2].trim()?part:`${match[1]}: ${v}`;}).join("")).join("\n"); }catch(e){return jsonResponse({success:false,message:e.message},400);}
+        const next=keys.map((k,j)=>r[j]??"");next[3]=no;next[4]=date;next[5]=supplier;next[8]=updated;next[9]=staff;next[11]=order;
+        const range=`'Delivery Note'!D${i+2}:L${i+2}`;
+        const endpoint=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(branch.sheet_id)}/values/${encodeURIComponent(range)}?valueInputOption=RAW`;
+        const result=await googleRequest(deliveryEnv,token=>fetch(endpoint,{method:"PUT",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({values:[next.slice(3)]})}));
+        if(!result.ok)throw Error("Google Sheets update failed.");
+        return jsonResponse({success:true,note:Object.fromEntries(keys.map((k,j)=>[k,next[j]]))});
+      }
       if (deliveryRoute === "history" && request.method === "GET") {
         const code=String(url.searchParams.get("branch")||"").trim().toUpperCase();
         const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
