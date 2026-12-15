@@ -1,3 +1,4 @@
+import { stockDateColumn, writeStockWithGrowth } from "./stockColumns.js";
 import {productRows,planProducts} from "./productAdmin.js";
 import { handleTopManagement } from "./topManagement.js";
 /* ============================================================
@@ -1536,7 +1537,7 @@ async function getBartStockSheetSmart(
       getSheetValues(
         env,
         branch.sheet_id,
-        'Stocks!A:ZZ'
+        'Stocks'
       )
   );
 
@@ -2266,7 +2267,7 @@ async function modifyBranchStock(
 
       spreadsheetId,
 
-      "Stocks!A:ZZ"
+      "Stocks"
     );
 
 
@@ -3363,7 +3364,7 @@ async function submitStockRecord(
   const sheet = await getSheetValues(
     env,
     branch.sheet_id,
-    'Stocks!A:ZZ'
+    'Stocks'
   );
 
   const structure =
@@ -3411,7 +3412,7 @@ async function submitStockRecord(
   const updates = [];
 
   if (dateIndex === -1) {
-    dateIndex = headers.length;
+    dateIndex = stockDateColumn(sheet, date);
     const headerLetter =
       columnNumberToLetters(dateIndex + 1);
 
@@ -3440,10 +3441,18 @@ async function submitStockRecord(
     });
   }
 
-  await batchWriteSheet(
-    env,
-    branch.sheet_id,
-    updates
+  await writeStockWithGrowth(
+    () => batchWriteSheet(env, branch.sheet_id, updates),
+    async (url, payload) => {
+      const response = await googleRequest(env, token => fetch(url, {
+        method: payload ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      }));
+      const result = await response.json();
+      if (!response.ok) throw Error(result?.error?.message || 'Stock column expansion failed.');
+      return result;
+    }, branch.sheet_id, 'Stocks', dateIndex
   );
 
   invalidateBartStockMemory([branchCode]);
@@ -4037,12 +4046,12 @@ async function createStockTransfer(
       getSheetValues(
         env,
         origin.sheet_id,
-        'Stocks!A:ZZ'
+        'Stocks'
       ),
       getSheetValues(
         env,
         destination.sheet_id,
-        'Stocks!A:ZZ'
+        'Stocks'
       ),
     ]);
 
@@ -6073,7 +6082,7 @@ async function adminReadBranchStock(env, branch, force = false) {
     `admin:stock:${branch.code}`,
     ADMIN_TTL.STOCK_SHEET,
     force,
-    () => adminGetSheetValues(env, branch.sheetId, "Stocks!A:ZZ")
+    () => adminGetSheetValues(env, branch.sheetId, "Stocks")
   );
   return { branch, rows: result.value, source: result.source };
 }
@@ -7206,7 +7215,7 @@ async function extraAdminStockBundle(env, brand, force = false) {
   const results = await adminMapLimit(branches, 4, async branch => {
     try {
       const cached = await adminCached(`streamlit:${brand}:stocks:${branch.code}`, 6 * 60 * 60 * 1000, force,
-        () => getSheetValues(scopedEnv, branch.sheetId, 'Stocks!A:ZZ'));
+        () => getSheetValues(scopedEnv, branch.sheetId, 'Stocks'));
       return { branch, rows: cached.value, ok: true };
     } catch (error) {
       console.error('STREAMLIT BRAND STOCK READ FAILED', brand, branch.code, error);
@@ -7603,7 +7612,7 @@ async function amApi(request,env,url,brand="bart") {
   if(action==='login' && body.managerId && body.managerId!==manager.id) return reply({success:false,message:'Invalid passcode for this profile.'},401);
   if(action==='login') { if(manager.format!=='plain') await amSave(env,state,{...manager,credential:pass,updated:new Date().toISOString()},manager); return reply({success:true,manager:publicProfile(manager),branches:directory()}); }
   const selected=branches.filter(b=>manager.codes.includes(b.code));
-  const results=await adminMapLimit(selected,6,async branch=>{try{return {...(brand==="bart"?await adminReadBranchStock(env,branch,false):{branch,rows:await getSheetValues(env,branch.sheetId,"Stocks!A:ZZ")}),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
+  const results=await adminMapLimit(selected,6,async branch=>{try{return {...(brand==="bart"?await adminReadBranchStock(env,branch,false):{branch,rows:await getSheetValues(env,branch.sheetId,"Stocks")}),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
   const names=selected.map(b=>b.name); const base={success:true,branches:selected.map(({code,name})=>({code,name})),failedBranches:results.filter(r=>!r.ok).map(r=>({code:r.branch.code,name:r.branch.name,error:r.error}))};
   if(action==='inventory') {const date=String(body.date||getJeddahYesterdayISO()); adminDateList(date,date);return reply({...base,date,...adminProcessStock(results,date,names)});}
   const startDate=String(body.start||''),endDate=String(body.end||''); const dates=adminDateList(startDate,endDate);

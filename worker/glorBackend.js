@@ -1,3 +1,4 @@
+import { stockDateColumn, writeStockWithGrowth } from "./stockColumns.js";
 
 /* DAM OPERATIONS — GLOR MODULAR BACKEND V3 */
 
@@ -609,7 +610,7 @@ async function stockInit(env, c, date) {
   const r = await read(
     env,
     b.sheetId,
-    `${STOCK}!A:ZZ`
+    `${STOCK}`
   );
 
   const s = structure(r);
@@ -691,7 +692,7 @@ async function stockSubmit(env, b) {
   const r = await read(
     env,
     br.sheetId,
-    `${STOCK}!A:ZZ`
+    `${STOCK}`
   );
 
   const s = structure(r);
@@ -701,7 +702,7 @@ async function stockSubmit(env, b) {
   const u = [];
 
   if (ci < 0) {
-    ci = h.length;
+    ci = stockDateColumn(r, b.date);
 
     u.push({
       range: `${STOCK}!${col(ci + 1)}1`,
@@ -736,7 +737,19 @@ async function stockSubmit(env, b) {
     };
   }
 
-  await write(env, br.sheetId, u);
+  await writeStockWithGrowth(
+    () => write(env, br.sheetId, u),
+    async (url, payload) => {
+      const response = await fetch(url, {
+        method: payload ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${await token(env)}`, 'Content-Type': 'application/json' },
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result?.error?.message || 'Stock column expansion failed.');
+      return result;
+    }, br.sheetId, STOCK, ci
+  );
 
   await draftDel(
     env,
@@ -854,7 +867,7 @@ async function applyStock(
   const r = await read(
     env,
     br.sheetId,
-    `${STOCK}!A:ZZ`
+    `${STOCK}`
   );
 
   const s = structure(r);
@@ -2027,7 +2040,7 @@ export async function handleGlorRequest(
           await read(
             env,
             br.sheetId,
-            `${STOCK}!A:ZZ`
+            `${STOCK}`
           )
         ),
       });
@@ -2152,7 +2165,7 @@ export async function handleGlorRequest(
       const stockRows = await read(
         env,
         br.sheetId,
-        `${STOCK}!A:ZZ`
+        `${STOCK}`
       );
 
       const s = structure(stockRows);
