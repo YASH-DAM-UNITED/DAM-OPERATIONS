@@ -1,3 +1,4 @@
+import { stockDateColumn, writeStockWithGrowth } from "./stockColumns.js";
 import {productRows,planProducts} from "./productAdmin.js";
 import { handleTopManagement } from "./topManagement.js";
 /* ============================================================
@@ -1536,7 +1537,7 @@ async function getBartStockSheetSmart(
       getSheetValues(
         env,
         branch.sheet_id,
-        'Stocks!A:ZZ'
+        'Stocks'
       )
   );
 
@@ -2266,7 +2267,7 @@ async function modifyBranchStock(
 
       spreadsheetId,
 
-      "Stocks!A:ZZ"
+      "Stocks"
     );
 
 
@@ -3363,7 +3364,7 @@ async function submitStockRecord(
   const sheet = await getSheetValues(
     env,
     branch.sheet_id,
-    'Stocks!A:ZZ'
+    'Stocks'
   );
 
   const structure =
@@ -3411,7 +3412,7 @@ async function submitStockRecord(
   const updates = [];
 
   if (dateIndex === -1) {
-    dateIndex = headers.length;
+    dateIndex = stockDateColumn(sheet, date);
     const headerLetter =
       columnNumberToLetters(dateIndex + 1);
 
@@ -3440,10 +3441,18 @@ async function submitStockRecord(
     });
   }
 
-  await batchWriteSheet(
-    env,
-    branch.sheet_id,
-    updates
+  await writeStockWithGrowth(
+    () => batchWriteSheet(env, branch.sheet_id, updates),
+    async (url, payload) => {
+      const response = await googleRequest(env, token => fetch(url, {
+        method: payload ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      }));
+      const result = await response.json();
+      if (!response.ok) throw Error(result?.error?.message || 'Stock column expansion failed.');
+      return result;
+    }, branch.sheet_id, 'Stocks', dateIndex
   );
 
   invalidateBartStockMemory([branchCode]);
@@ -4037,12 +4046,12 @@ async function createStockTransfer(
       getSheetValues(
         env,
         origin.sheet_id,
-        'Stocks!A:ZZ'
+        'Stocks'
       ),
       getSheetValues(
         env,
         destination.sheet_id,
-        'Stocks!A:ZZ'
+        'Stocks'
       ),
     ]);
 
@@ -6073,7 +6082,7 @@ async function adminReadBranchStock(env, branch, force = false) {
     `admin:stock:${branch.code}`,
     ADMIN_TTL.STOCK_SHEET,
     force,
-    () => adminGetSheetValues(env, branch.sheetId, "Stocks!A:ZZ")
+    () => adminGetSheetValues(env, branch.sheetId, "Stocks")
   );
   return { branch, rows: result.value, source: result.source };
 }
@@ -6984,12 +6993,36 @@ INPUT:\n${JSON.stringify({ocr_text:annotation.text,ocr_lines:lines,sku_master:sk
   return { items, state:'READY', warnings:Array.isArray(payload.document_warnings)?payload.document_warnings.slice(0,15):[] };
 }
 
+// Only explicitly labelled document dates are eligible; never use expiry dates.
+function detectedDeliveryDates(pages) {
+  const dates = new Set();
+  for (const page of pages) {
+    const text = String(page || '').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
+    const pattern = /(?:^|\n)[ \t]*(?:(?:delivery(?:[ \t]+note)?|document|dn)[ \t]+date|date|تاريخ(?:[ \t]+التسليم)?)[ \t]*[:：#-]?[ \t]*(?:\r?\n[ \t]*)?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)/gi;
+    for (const match of text.matchAll(pattern)) {
+      const parts=match[1].split(/[-/.]/);
+      const [y,m,d]=parts[0].length===4?parts:[parts[2],parts[0],parts[1]];
+      const iso=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+      const date=new Date(iso+'T00:00:00Z');
+      if(y!=='0000'&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso) dates.add(iso);
+    }
+  }
+  return [...dates];
+}
+function deliveryDateWarning(pages, selectedISO) {
+  const dates=detectedDeliveryDates(pages);
+  const display=iso=>iso.split('-').reverse().join('/');
+  if(!dates.length) return 'Delivery date could not be detected reliably. Check the original document and scan a clear image containing the delivery date.';
+  if(dates.length!==1) return `Conflicting delivery dates detected: ${dates.map(display).join(', ')}. Check the uploaded pages and scan the correct delivery note.`;
+  if(dates[0]!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(dates[0])}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
+  return '';
+}
+
 function dnMetaFromText(text) {
   const t = String(text || '');
   const note = t.match(/(?:DELIVERY\s*(?:NOTE|NO|NUMBER)|DN\s*(?:NO)?)[\s:#-]*([A-Z0-9/-]{3,})/i);
-  const date = t.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/) || t.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/);
-  let iso='';
-  if (date) iso = date[1].length===4 ? `${date[1]}-${String(date[2]).padStart(2,'0')}-${String(date[3]).padStart(2,'0')}` : `${date[3]}-${String(date[2]).padStart(2,'0')}-${String(date[1]).padStart(2,'0')}`;
+  const dates=detectedDeliveryDates([t]);
+  const iso=dates.length===1?dates[0]:'';
   return { deliveryNoteNo:note?.[1] || '', deliveryDate:iso, supplier:'' };
 }
 
@@ -7206,7 +7239,7 @@ async function extraAdminStockBundle(env, brand, force = false) {
   const results = await adminMapLimit(branches, 4, async branch => {
     try {
       const cached = await adminCached(`streamlit:${brand}:stocks:${branch.code}`, 6 * 60 * 60 * 1000, force,
-        () => getSheetValues(scopedEnv, branch.sheetId, 'Stocks!A:ZZ'));
+        () => getSheetValues(scopedEnv, branch.sheetId, 'Stocks'));
       return { branch, rows: cached.value, ok: true };
     } catch (error) {
       console.error('STREAMLIT BRAND STOCK READ FAILED', brand, branch.code, error);
@@ -7603,7 +7636,7 @@ async function amApi(request,env,url,brand="bart") {
   if(action==='login' && body.managerId && body.managerId!==manager.id) return reply({success:false,message:'Invalid passcode for this profile.'},401);
   if(action==='login') { if(manager.format!=='plain') await amSave(env,state,{...manager,credential:pass,updated:new Date().toISOString()},manager); return reply({success:true,manager:publicProfile(manager),branches:directory()}); }
   const selected=branches.filter(b=>manager.codes.includes(b.code));
-  const results=await adminMapLimit(selected,6,async branch=>{try{return {...(brand==="bart"?await adminReadBranchStock(env,branch,false):{branch,rows:await getSheetValues(env,branch.sheetId,"Stocks!A:ZZ")}),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
+  const results=await adminMapLimit(selected,6,async branch=>{try{return {...(brand==="bart"?await adminReadBranchStock(env,branch,false):{branch,rows:await getSheetValues(env,branch.sheetId,"Stocks")}),ok:true};}catch(e){return {branch,ok:false,error:'Load failed'};}});
   const names=selected.map(b=>b.name); const base={success:true,branches:selected.map(({code,name})=>({code,name})),failedBranches:results.filter(r=>!r.ok).map(r=>({code:r.branch.code,name:r.branch.name,error:r.error}))};
   if(action==='inventory') {const date=String(body.date||getJeddahYesterdayISO()); adminDateList(date,date);return reply({...base,date,...adminProcessStock(results,date,names)});}
   const startDate=String(body.start||''),endDate=String(body.end||''); const dates=adminDateList(startDate,endDate);
@@ -7620,6 +7653,15 @@ async function productAdminApi(request,env,url,brand,action){
     const directory=rawDirectory.map(b=>({...b,sheetId:b.sheetId||b.sheet_id}));
     if(!directory.length||directory.some(b=>!b.sheetId)||new Set(directory.map(b=>b.code)).size!==directory.length||new Set(directory.map(b=>b.sheetId)).size!==directory.length)throw Error('Invalid or duplicate branch directory.');
     if(action==='branches'&&request.method==='GET')return jsonResponse({success:true,branches:directory.map(({code,name})=>({code,name}))});
+    if(action==='catalog'&&request.method==='GET'){
+      const entries=await Promise.all(directory.map(async b=>{
+        const key=brand==='bart'?`admin:stock:${b.code}`:`streamlit:${brand}:stocks:${b.code}`;
+        const rows=adminCacheGet(key) ?? (ADMIN_INFLIGHT.has(key)?await ADMIN_INFLIGHT.get(key).catch(()=>null):null);
+        const archived=adminCacheGet(`products:archive:${brand}:${b.code}`);
+        return {code:b.code,name:b.name,available:!!rows,active:productRows(rows||[]),archived:productRows(archived||[],true),archiveAvailable:archived!==null};
+      }));
+      return jsonResponse({success:true,entries});
+    }
     const body=request.method==='POST'?await request.json():{};
     const branch=directory.find(b=>b.code===(body.code||url.searchParams.get('code')));if(!branch)throw Error('Unknown branch.');
     const stockKey=brand==='bart'?`admin:stock:${branch.code}`:`streamlit:${brand}:stocks:${branch.code}`;
@@ -7678,7 +7720,7 @@ async function productAdminApi(request,env,url,brand,action){
       BRAND_ITEMS_CACHE.delete('rows:'+branch.sheetId); BART_ITEMS_CACHE.delete('rows:'+branch.code);
       smartCacheDelete(`stock-sheet:${branch.code}`);smartCacheDelete(`stock-view:${branch.code}`);smartCacheDeletePrefix(`stock-record:${branch.code}:`);smartCacheDeletePrefix(`transfer-init:${branch.code}:`);
     }
-    return jsonResponse({success:true,count:plan.count,status:plan.count?'Updated':'No changes needed'});
+    return jsonResponse({success:true,count:plan.count,status:plan.count?'Updated':'No changes needed',active:productRows(adminCacheGet(stockKey)||stock),archived:productRows(adminCacheGet(archiveKey)||archive,true)});
   }catch(e){return jsonResponse({success:false,message:e.message},409);}
 }
 
@@ -7694,7 +7736,7 @@ export default {
         request.url
       );
 
-    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|archive|apply)$/);
+    const productRoute=url.pathname.match(/^\/api\/admin\/(bart|glor|mooma)\/products\/(branches|branch|catalog|archive|apply)$/);
     if(productRoute)return productAdminApi(request,env,url,productRoute[1],productRoute[2]);
     if (url.pathname.startsWith('/api/admin/top-management/')) {
       return handleTopManagement(request, env, {
@@ -7794,7 +7836,7 @@ export default {
       }
 
 
-      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history)$/);
+      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history|edit)$/);
       const deliveryBrand = deliveryRouteMatch?.[1] || null;
       const deliveryRoute = deliveryRouteMatch?.[2] || null;
       const deliveryEnv = deliveryRouteMatch ? dnGoogleEnv(env, deliveryBrand) : env;
@@ -7802,6 +7844,34 @@ export default {
          BART DELIVERY NOTES — AZURE AI VISION
       ====================================================== */
 
+      if (deliveryRoute === "edit" && request.method === "POST") {
+        const body=await request.json().catch(()=>({}));
+        const code=String(body.branch||"").trim().toUpperCase();
+        const claims=deliveryBrand==="bart"?await bartItemClaims(request,env):await brandItemClaims(request,env,deliveryBrand);
+        if(!claims||claims.role!=="staff"||String(claims.branch).toUpperCase()!==code)return jsonResponse({success:false,message:"Session expired or branch access denied. Sign in again."},403);
+        const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
+        if(!branch)return jsonResponse({success:false,message:"Branch not found."},404);
+        const rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:L");
+        const matches=rows.map((r,i)=>({r,i})).filter(x=>x.r[1]===body.transactionId);
+        if(matches.length!==1)return jsonResponse({success:false,message:"Delivery note not uniquely found."},409);
+        const {r,i}=matches[0];
+        const keys=["date","transactionId","branch","deliveryNoteNo","deliveryDate","supplier","pageCount","itemCount","items","submittedBy","ocr","orderType"];
+        if(keys.some((k,j)=>String(body.original?.[k]??"")!==String(r[j]??"")))return jsonResponse({success:false,message:"Record changed. Refresh history before editing."},409);
+        const c=body.changes||{}; const no=String(c.deliveryNoteNo||"").trim(), date=String(c.deliveryDate||"").trim(), staff=String(c.submittedBy||"").trim(), supplier=String(c.supplier||"").trim(), order=String(c.orderType||"");
+        const m=date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);const iso=m?`${m[3]}-${m[2]}-${m[1]}`:"";const dt=new Date(iso+"T00:00:00Z");
+        if(!no||no.length>120||!staff||staff.length>120||supplier.length>250||!m||!Number.isFinite(dt.getTime())||dt.toISOString().slice(0,10)!==iso||!["Dry Order","Food Order","Bakery Order"].includes(order))return jsonResponse({success:false,message:"Check note number, staff name, order type and delivery date."},400);
+        if(rows.some((x,j)=>j!==i&&dnNormalize(x[3])===dnNormalize(no)))return jsonResponse({success:false,message:"Delivery note number already exists."},409);
+        const lines=String(r[8]||"").split(/\r?\n/).filter(x=>x.trim());
+        if(!Array.isArray(c.items)||c.items.length!==lines.length)return jsonResponse({success:false,message:"Product rows cannot be changed."},400);
+        let updated;
+        try { updated=lines.map((line,j)=>line.split(/(\s+\|\s+)/).map(part=>{const match=part.match(/^(ORDERED|DELIVERED|QTY):\s*(.*)$/);if(!match)return part;const key=match[1].toLowerCase();const v=String(c.items[j]?.[key]??"").trim();if(v!==match[2].trim()&&!/^\d+(?:[.,]\d+)?$/.test(v))throw Error("Enter valid non-negative quantities.");return v===match[2].trim()?part:`${match[1]}: ${v}`;}).join("")).join("\n"); }catch(e){return jsonResponse({success:false,message:e.message},400);}
+        const next=keys.map((k,j)=>r[j]??"");next[3]=no;next[4]=date;next[5]=supplier;next[8]=updated;next[9]=staff;next[11]=order;
+        const range=`'Delivery Note'!D${i+2}:L${i+2}`;
+        const endpoint=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(branch.sheet_id)}/values/${encodeURIComponent(range)}?valueInputOption=RAW`;
+        const result=await googleRequest(deliveryEnv,token=>fetch(endpoint,{method:"PUT",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({values:[next.slice(3)]})}));
+        if(!result.ok)throw Error("Google Sheets update failed.");
+        return jsonResponse({success:true,note:Object.fromEntries(keys.map((k,j)=>[k,next[j]]))});
+      }
       if (deliveryRoute === "history" && request.method === "GET") {
         const code=String(url.searchParams.get("branch")||"").trim().toUpperCase();
         const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
@@ -7962,6 +8032,12 @@ export default {
         const parsedDeliveryDate = new Date(dateISO + 'T00:00:00Z');
         if (!dateMatch || dateMatch[3] === '0000' || !Number.isFinite(parsedDeliveryDate.getTime()) || parsedDeliveryDate.toISOString().slice(0,10) !== dateISO) {
           return jsonResponse({success:false,message:'Select a valid delivery date (DD/MM/YYYY) before submission.'},400);
+        }
+
+        if (body.documentType !== 'STOCK_DOCUMENT' && (Number(body.pageCount)>0 || (Array.isArray(body.ocrPages)&&body.ocrPages.length))) {
+          const originals=Array.isArray(body.originalOcrPages)?body.originalOcrPages:[];
+          const warning=deliveryDateWarning(originals,dateISO);
+          if(warning) return jsonResponse({success:false,code:'DELIVERY_DATE_VALIDATION',message:warning},400);
         }
 
         // Validate against the current branch Stocks master, not the JSON catalog.
