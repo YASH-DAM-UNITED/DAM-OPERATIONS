@@ -151,7 +151,7 @@ const GROUPS = [
 
 const ALL_TABS = [
   { id: "streamlit-report-page", label: "Streamlit Report Page", Icon: FileSpreadsheet, group: "reports" },
-  { id: "top-management", label: "Delivery Note Page", Icon: FileSpreadsheet, group: "reports" },
+  { id: "top-management", label: "Delivery Note / Delivery Schedule", Icon: FileSpreadsheet, group: "reports" },
   { id: "area-managers", label: "Area Managers", Icon: FileSpreadsheet, group: "reports" },
   { id: "products", label: "Add and Remove Products", Icon: FileSpreadsheet, group: "reports" },
   ...GROUPS.flatMap((group) =>
@@ -4571,7 +4571,7 @@ export default function BartAdminPortal({
 
         <button type="button" className={`bart-featured-report ${tab === "top-management" ? "active" : ""}`} onClick={() => choose("top-management", "reports")} aria-current={tab === "top-management" ? "page" : undefined}>
           <span className="bart-featured-icon"><FileSpreadsheet size={19}/></span>
-          <span className="bart-featured-copy"><strong>Delivery Note Page</strong><small>{brandName} · All branches</small></span>
+          <span className="bart-featured-copy"><strong>Delivery Note / Delivery Schedule</strong><small>{brandName} · All branches</small></span>
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>
 

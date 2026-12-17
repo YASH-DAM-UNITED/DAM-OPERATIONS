@@ -1,5 +1,6 @@
 import { stockDateColumn, writeStockWithGrowth } from "./stockColumns.js";
 import {productRows,planProducts} from "./productAdmin.js";
+import { invalidateDelivery } from "./topManagementCache.js";
 import { handleTopManagement } from "./topManagement.js";
 /* ============================================================
    DAM OPERATIONS
@@ -7798,6 +7799,7 @@ export default {
     if (url.pathname.startsWith('/api/admin/top-management/')) {
       return handleTopManagement(request, env, {
         authorized: verifyAdminSession,
+        schedule: async (e,brand)=>{const id=e[brand==='bart'?'MASTER_SHEET_ID':brand.toUpperCase()+'_MASTER_SHEET_ID'];if(!id)throw Error('Master sheet not configured');try{return await getSheetValues(dnGoogleEnv(e,brand),id,"'Delivery Schedule'");}catch(err){if(/Unable to parse range/i.test(err.message))return [];throw err;}},
         branches: async (e, brand) => brand === 'bart' ? (await adminReadBartMaster(e)).map(b=>({code:b.code,name:b.name,sheetId:b.sheetId})) : (await extraBranchDirectory(dnGoogleEnv(e,brand),brand)).map(b=>({code:b.code,name:b.name,sheetId:b.sheet_id})),
         read: (e, sheetId, range, brand) => getSheetValues(brand!=="bart"?dnGoogleEnv(e,brand):Object.assign(Object.create(e), {
           GOOGLE_CLIENT_EMAIL: e.TOP_MANAGEMENT_GOOGLE_CLIENT_EMAIL,
@@ -7908,7 +7910,9 @@ export default {
         if(!claims||claims.role!=='staff'||String(claims.branch).toUpperCase()!==code)return jsonResponse({success:false,message:'Session expired or branch access denied. Sign in again.'},403);
         const selection=request.method==='POST'?body.selection:null;
         if(request.method==='POST'&&(!Array.isArray(selection)||selection.some(t=>!DN_SCHEDULE_TYPES.includes(t))))return jsonResponse({success:false,message:'Invalid delivery selection.'},400);
-        return jsonResponse(await dnSchedule(deliveryEnv,deliveryBrand,code,selection,body.date));
+        const saved=await dnSchedule(deliveryEnv,deliveryBrand,code,selection,body.date);
+        if(request.method==='POST'&&saved.success)await invalidateDelivery(env,deliveryBrand,code,'schedule');
+        return jsonResponse(saved);
       }
       if (deliveryRoute === "edit" && request.method === "POST") {
         const body=await request.json().catch(()=>({}));
@@ -7936,6 +7940,7 @@ export default {
         const endpoint=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(branch.sheet_id)}/values/${encodeURIComponent(range)}?valueInputOption=RAW`;
         const result=await googleRequest(deliveryEnv,token=>fetch(endpoint,{method:"PUT",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({values:[next.slice(3)]})}));
         if(!result.ok)throw Error("Google Sheets update failed.");
+        await invalidateDelivery(env,deliveryBrand,code);
         return jsonResponse({success:true,note:Object.fromEntries(keys.map((k,j)=>[k,next[j]]))});
       }
       if (deliveryRoute === "history" && request.method === "GET") {
@@ -8147,6 +8152,7 @@ export default {
           deliveryDate, String(body.supplier || ''), pageCount, safeItems.length,
           itemsData, submittedBy, ocrRaw, orderType
         ], "RAW");
+        await invalidateDelivery(env,deliveryBrand,branchCode);
         const updatedRange = String(appendResult?.updates?.updatedRange || '');
         const rowMatch = updatedRange.match(/![A-Z]+(\d+):/i) || updatedRange.match(/![A-Z]+(\d+)/i);
         const rowNumber = rowMatch ? Number(rowMatch[1]) : null;
