@@ -167,12 +167,12 @@ function toDeliveryISO(value) {
   return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:'';
 }
 function validDeliveryDate(value){return !!toDeliveryISO(value);}
-// Only explicitly labelled document dates are eligible; never use expiry dates.
+// Extract every unique valid document date; month-first unless ISO year-first.
 function detectedDeliveryDates(pages) {
   const dates = new Set();
   for (const page of pages) {
     const text = String(page || '').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
-    const pattern = /(?:^|\n)[ \t]*(?:(?:delivery(?:[ \t]+note)?|document|dn)[ \t]+date|date|تاريخ(?:[ \t]+التسليم)?)[ \t]*[:：#-]?[ \t]*(?:\r?\n[ \t]*)?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)/gi;
+    const pattern = /(?<![\d/.-])(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?![\d/.-])/g;
     for (const match of text.matchAll(pattern)) {
       const parts=match[1].split(/[-/.]/);
       const [y,m,d]=parts[0].length===4?parts:[parts[2],parts[0],parts[1]];
@@ -183,15 +183,19 @@ function detectedDeliveryDates(pages) {
   }
   return [...dates];
 }
-function deliveryDateWarning(pages, selectedISO) {
+function deliveryDateWarning(pages, selectedISO, referenceISO) {
   const dates=detectedDeliveryDates(pages);
   const display=iso=>iso.split('-').reverse().join('/');
   if(!dates.length) return 'Delivery date could not be detected reliably. Check the original document and scan a clear image containing the delivery date.';
-  if(dates.length!==1) return `Conflicting delivery dates detected: ${dates.map(display).join(', ')}. Check the uploaded pages and scan the correct delivery note.`;
-  if(dates[0]!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(dates[0])}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
+  const reference=dates.length===1?dates[0]:referenceISO;
+  if(!dates.includes(reference)) return 'Select the correct delivery date from the detected document dates.';
+  if(reference!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(reference)}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
   return '';
 }
 
+// Small SVG, compositor transforms only; no canvas loop, blur filters or external assets.
+function TitanFlight(){return <div className="dn-schedule-flight" role="status" aria-label="Saving delivery schedule"><div className="dn-titan-trail"/><div className="dn-titan-ship"><svg viewBox="0 0 100 36" width="100" height="36" aria-hidden="true"><defs><linearGradient id="dnTitanMetal" x2="0%" y2="100%"><stop stopColor="#52677e"/><stop offset=".28" stopColor="#e7eef6"/><stop offset=".48" stopColor="#fff"/><stop offset=".76" stopColor="#a4b2c2"/><stop offset="1" stopColor="#46596c"/></linearGradient><linearGradient id="dnTitanFire"><stop stopColor="#ff6410" stopOpacity="0"/><stop offset=".55" stopColor="#ff9c27"/><stop offset="1" stopColor="#fff7d5"/></linearGradient></defs><path d="M40 14 Q22 10 0 18 Q22 26 40 22Z" fill="url(#dnTitanFire)"/><path d="M42 12 L35 4 L58 12 M42 24 L35 32 L58 24" fill="#8295aa"/><path d="M40 11 H76 Q90 12 99 18 Q90 24 76 25 H40Z" fill="url(#dnTitanMetal)"/><path d="M40 13 H36 V23 H40 M48 11 V25 M76 12 V24" stroke="#293a4b" strokeWidth="3"/><path d="M33 15 L29 18 L33 21 L36 18Z M22 16 L18 18 L22 20 L25 18Z" fill="#fff4c8"/><text x="55" y="20" fontSize="5" fontWeight="bold" fill="#33485e">TITAN</text></svg></div></div>}
+const SCHEDULE_TYPES=[['DRY','Dry Warehouse'],['FOOD','Central Kitchen'],['BAKERY','Bakery Department']];
 const emptyNote={deliveryNoteNo:'',deliveryDate:'',manualDeliveryDate:false,supplier:'',orderType:'',submittedBy:''};
 const ORDER_TYPES=['Dry Order','Food Order','Bakery Order'];
 export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
@@ -200,10 +204,29 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
   const branchCode=String(branch?.code||branch?.BranchCode||branch?.branchCode||'').trim().toUpperCase();
   const storageKey=`dam-delivery-v3:${branchCode}`;
   const historyKey=`dam-delivery-history-v3:${branchCode}`;
+  const [schedule,setSchedule]=useState({state:'checking',date:'',error:''});
+  const [scheduleTypes,setScheduleTypes]=useState([]);
+  const [referenceDate,setReferenceDate]=useState('');
+  const [datePickerOpen,setDatePickerOpen]=useState(false);
+  const scheduleHeaders=()=>({[deliveryBrand==='bart'?'X-Bart-Items-Token':'X-Brand-Items-Token']:branch?.staffToken||''});
+  async function checkSchedule(){
+    setSchedule(old=>({...old,state:'checking',error:''}));
+    try{const d=await api(`${deliveryApiBase}/delivery-schedule?branch=${encodeURIComponent(branchCode)}`,{headers:scheduleHeaders(),cache:'no-store'});setSchedule({state:d.submitted?'done':'open',date:d.date,error:''});}catch(e){setSchedule(old=>({...old,state:'error',error:e.message}));}
+  }
+  useEffect(()=>{if(branchCode)checkSchedule();},[branchCode,deliveryBrand,branch?.staffToken]);
+  useEffect(()=>{if(schedule.state==='success'){const timer=setTimeout(()=>setSchedule(old=>({...old,state:'done'})),650);return()=>clearTimeout(timer);}},[schedule.state]);
+  async function saveSchedule(){
+    if(schedule.state!=='open')return;
+    setSchedule(old=>({...old,state:'saving',error:''}));
+    try{const d=await api(`${deliveryApiBase}/delivery-schedule`,{method:'POST',headers:scheduleHeaders(),body:JSON.stringify({branch:branchCode,date:schedule.date,selection:scheduleTypes})});setSchedule({state:'success',date:d.date,error:''});}catch(e){setSchedule(old=>({...old,state:'open',error:e.message}));}
+  }
   const inputRef=useRef(null);
   const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('dam-delivery-theme')||'light';}catch{return 'light';}});
   const [pendingFile,setPendingFile]=useState(null),[pendingPreview,setPendingPreview]=useState('');
   const [pages,setPages]=useState([]),[previewPage,setPreviewPage]=useState(0);
+  const detectedDates=useMemo(()=>detectedDeliveryDates(pages.map(p=>p.originalOcrText??p.ocrText??'')),[pages]);
+  const dateKey=detectedDates.join('|');
+  useEffect(()=>{setReferenceDate('');setDatePickerOpen(detectedDates.length>1);},[dateKey]);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
   const [submitted,setSubmitted]=useState(null),[usage,setUsage]=useState({used:0,remaining:3,limit:3,loading:true});
   const [rows,setRows]=useState([]),[note,setNote]=useState(emptyNote),[documentType,setDocumentType]=useState('DELIVERY_NOTE');
@@ -393,7 +416,8 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
       deliveryDateRef.current?.focus({preventScroll:true});return;
     }
     if(documentType==='DELIVERY_NOTE' && pages.length){
-      const warning=deliveryDateWarning(pages.map(p=>p.originalOcrText||''),toDeliveryISO(note.deliveryDate));
+      if(detectedDates.length>1&&!detectedDates.includes(referenceDate)){setDatePickerOpen(true);return;}
+      const warning=deliveryDateWarning(pages.map(p=>p.originalOcrText??p.ocrText??''),toDeliveryISO(note.deliveryDate),referenceDate);
       if(warning){setError(warning);setReviewOpen(false);window.alert(warning);deliveryDateRef.current?.scrollIntoView({behavior:'smooth',block:'center'});deliveryDateRef.current?.focus({preventScroll:true});return;}
     }
     if(!ORDER_TYPES.includes(String(note.orderType||'').trim())){
@@ -418,7 +442,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
     setBusy(true);setError('');setMessage('Saving verified delivery note…');
     try{
       const feedback=rows.flatMap(r=>!r.originalFields?[]:['sku','item','ordered','delivered','quantity','detailedQty','expireDate'].filter(k=>String(r.originalFields[k]||'').trim()&&String(r.originalFields[k]||'').trim()!==String(r[k]||'').trim()).map(field=>({sku:r.sku,field,before:r.originalFields[field],after:r[field]})));
-      const d=await api(`${deliveryApiBase}/submit`,{method:'POST',body:JSON.stringify({branch:branchCode,...note,deliveryDate:note.deliveryDate,documentType,pageCount:pages.length,ocrPages:pages.map(p=>p.ocrText),originalOcrPages:pages.map(p=>p.originalOcrText||''),items:rows.map(r=>({...r,status:'CONFIRMED'})),feedback})});
+      const d=await api(`${deliveryApiBase}/submit`,{method:'POST',body:JSON.stringify({branch:branchCode,...note,deliveryDate:note.deliveryDate,documentType,pageCount:pages.length,ocrPages:pages.map(p=>p.ocrText),originalOcrPages:pages.map(p=>p.originalOcrText??p.ocrText??''),referenceDeliveryDate:referenceDate,items:rows.map(r=>({...r,status:'CONFIRMED'})),feedback})});
       try{
         localStorage.removeItem(storageKey);
         const entry={deliveryNoteNo:note.deliveryNoteNo,transactionId:d.transactionId||'',orderType:note.orderType,submittedBy:note.submittedBy.trim(),itemCount:rows.length,pageCount:pages.length,date:new Date().toISOString()};
@@ -433,6 +457,9 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
   if(showHistory)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-container"><DeliveryHistoryView branchLabel={`${branchCode} · ${branch?.name||branch?.BranchName||''}`.replace(/ · $/,'')} history={serverHistory} busy={historyBusy} error={historyError} onBack={()=>setShowHistory(false)} onRefresh={openHistory} onSave={async (h,draft)=>{const token=branch?.staffToken;if(!token)throw new Error("Please sign in again to edit delivery notes.");const d=await api(`${deliveryApiBase}/edit`,{method:"POST",headers:{[deliveryBrand==="bart"?"X-Bart-Items-Token":"X-Brand-Items-Token"]:token},body:JSON.stringify({branch:branchCode,transactionId:h.transactionId,original:h,changes:draft})});setServerHistory(old=>old.map(x=>x.transactionId===h.transactionId?d.note:x));}}/></div></main>;
   if(submitted)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-success"><CheckCircle2 size={76}/><h1>Delivery note submitted</h1><p>Saved as one verified transaction.</p><strong>{submitted.deliveryNoteNo}</strong>{submitted.transactionId&&<small>Transaction: {submitted.transactionId}</small>}<p>Returning to Staff Dashboard…</p></div></main>;
   return <main className={`dnv2 theme-${theme}`}>
+    {schedule.state!=='done'&&<div className="dn-schedule-overlay" role="dialog" aria-modal="true" aria-label="Today's Delivery Schedule"><section className="dn-schedule-modal"><div className="dn-schedule-top"><span>{deliveryBrand.toUpperCase()} · STAFF PORTAL</span><button type="button" disabled={schedule.state==='saving'} onClick={onBack} aria-label="Back to dashboard"><ArrowLeft size={20}/></button></div><h2>Today's Delivery Schedule</h2><p>{schedule.date.split('-').reverse().join('/')} · {branchCode}</p>{schedule.state==='success'?<p role="status" className="dn-schedule-saved"><CheckCircle2 size={22}/> Schedule submitted successfully</p>:schedule.state==='checking'?<p role="status">Checking today's schedule…</p>:schedule.state==='error'?<><p role="alert">{schedule.error}</p><button className="dnv2-button primary" onClick={checkSchedule}>Retry</button></>:<><p>Select all deliveries expected at your branch today.</p><div className="dn-schedule-options">{SCHEDULE_TYPES.map(([type,desc])=><button type="button" key={type} disabled={schedule.state==='saving'} aria-pressed={scheduleTypes.includes(type)} className={scheduleTypes.includes(type)?'selected':''} onClick={()=>setScheduleTypes(old=>old.includes(type)?old.filter(t=>t!==type):[...old,type])}><PackageCheck size={24}/><span><strong>{type}</strong><small>{desc}</small></span><span className="dn-schedule-check">{scheduleTypes.includes(type)&&<Check size={16}/>}</span></button>)}</div><p>{scheduleTypes.length} of 3 delivery types selected{!scheduleTypes.length?' · All will be recorded as NO':''}</p>{schedule.state==='saving'?<><TitanFlight/><p role="status">Saving delivery schedule…</p></>:<button type="button" className="dn-schedule-submit" onClick={saveSchedule}>Submit Delivery Schedule →</button>}{schedule.error&&<p role="alert">{schedule.error} <button type="button" onClick={checkSchedule}>Check again</button></p>}</>}</section></div>}
+    {schedule.state==='done'&&datePickerOpen&&detectedDates.length>1&&documentType==='DELIVERY_NOTE'&&<div className="dn-schedule-overlay" role="dialog" aria-modal="true" aria-label="Select delivery date"><section className="dn-schedule-modal"><h2>Select Delivery Date</h2><p>Multiple dates were detected. Choose the date printed for delivery, not an expiry date.</p><div className="dn-schedule-options">{detectedDates.map(d=><button type="button" key={d} aria-pressed={referenceDate===d} className={referenceDate===d?'selected':''} onClick={()=>setReferenceDate(d)}>{d.split('-').reverse().join('/')}</button>)}</div><button className="dn-schedule-submit" disabled={!detectedDates.includes(referenceDate)} onClick={()=>setDatePickerOpen(false)}>Confirm Delivery Date</button><button className="dnv2-button subtle" onClick={()=>setDatePickerOpen(false)}>Review document</button></section></div>}
+    {schedule.state==='done'&&detectedDates.length>1&&documentType==='DELIVERY_NOTE'&&<button className="dnv2-button subtle" onClick={()=>setDatePickerOpen(true)}>Detected delivery date: {referenceDate?referenceDate.split('-').reverse().join('/'):'Select date'} · Change</button>}
     <div className="dnv2-orb dnv2-orb-a"/><div className="dnv2-orb dnv2-orb-b"/>
     <div className="dnv2-container">
       <header className="dnv2-header"><div className="dnv2-header-left"><button className="dnv2-iconbtn" onClick={onBack} title="Back to dashboard"><ArrowLeft size={19}/></button><div className="dnv2-brand-icon"><PackageCheck size={23}/></div><div><div className="dnv2-eyebrow">DAM OPERATIONS / RECEIVING</div><h1>Delivery Note Workspace</h1><p>{branchCode} · {branch?.name||branch?.BranchName||'BART Branch'}</p></div></div><div className="dnv2-header-right"><button className="dnv2-button primary" onClick={openHistory}><Clock3 size={16}/> History of Delivery Notes</button><span className="dnv2-live"><span/> Secure verification</span><button className="dnv2-theme" onClick={()=>setTheme(t=>t==='dark'?'light':'dark')} title="Switch appearance">{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>} <span>{theme==='dark'?'Light':'Dark'} mode</span></button></div></header>

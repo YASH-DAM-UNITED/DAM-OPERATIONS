@@ -6993,12 +6993,12 @@ INPUT:\n${JSON.stringify({ocr_text:annotation.text,ocr_lines:lines,sku_master:sk
   return { items, state:'READY', warnings:Array.isArray(payload.document_warnings)?payload.document_warnings.slice(0,15):[] };
 }
 
-// Only explicitly labelled document dates are eligible; never use expiry dates.
+// Extract every unique valid document date; month-first unless ISO year-first.
 function detectedDeliveryDates(pages) {
   const dates = new Set();
   for (const page of pages) {
     const text = String(page || '').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
-    const pattern = /(?:^|\n)[ \t]*(?:(?:delivery(?:[ \t]+note)?|document|dn)[ \t]+date|date|تاريخ(?:[ \t]+التسليم)?)[ \t]*[:：#-]?[ \t]*(?:\r?\n[ \t]*)?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)/gi;
+    const pattern = /(?<![\d/.-])(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?![\d/.-])/g;
     for (const match of text.matchAll(pattern)) {
       const parts=match[1].split(/[-/.]/);
       const [y,m,d]=parts[0].length===4?parts:[parts[2],parts[0],parts[1]];
@@ -7009,12 +7009,13 @@ function detectedDeliveryDates(pages) {
   }
   return [...dates];
 }
-function deliveryDateWarning(pages, selectedISO) {
+function deliveryDateWarning(pages, selectedISO, referenceISO) {
   const dates=detectedDeliveryDates(pages);
   const display=iso=>iso.split('-').reverse().join('/');
   if(!dates.length) return 'Delivery date could not be detected reliably. Check the original document and scan a clear image containing the delivery date.';
-  if(dates.length!==1) return `Conflicting delivery dates detected: ${dates.map(display).join(', ')}. Check the uploaded pages and scan the correct delivery note.`;
-  if(dates[0]!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(dates[0])}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
+  const reference=dates.length===1?dates[0]:referenceISO;
+  if(!dates.includes(reference)) return 'Select the correct delivery date from the detected document dates.';
+  if(reference!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(reference)}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
   return '';
 }
 
@@ -7104,6 +7105,62 @@ function dnSaudiDate() {
   }).formatToParts(new Date());
   const get = (type) => parts.find(p => p.type === type)?.value || '';
   return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+// Daily delivery schedule: one cell per branch/date, atomic revision guard.
+const DN_SCHEDULE_TAB='Delivery Schedule', DN_SCHEDULE_REV='DAM_DELIVERY_SCHEDULE_REV';
+const DN_SCHEDULE_TYPES=['DRY','FOOD','BAKERY'];
+async function dnSchedule(env,brand,code,selection,expectedDate) {
+  const id=env[brand==='bart'?'MASTER_SHEET_ID':brand.toUpperCase()+'_MASTER_SHEET_ID'];
+  if(!id)throw Error('Brand master sheet is not configured.');
+  const today=dnSaudiDate(), display=today.split('-').reverse().join('/');
+  if(selection!==null && expectedDate!==today)throw Error('The Saudi date has changed. Reopen the delivery page.');
+  const google=async(suffix,body)=>{
+    const res=await googleRequest(env,token=>fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}${suffix}`,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}));
+    const data=await res.json();if(!res.ok)throw Error(data.error?.message||'Delivery schedule sheet operation failed.');return data;
+  };
+  const directory=selection===null?null:(brand==='bart'?await readBartMaster(env):await extraBranchDirectory(env,brand));
+  if(directory&&!directory.some(b=>b.code===code))throw Error('Branch not found in master sheet.');
+  const cell=stringValue=>({userEnteredValue:{stringValue}});
+  for(let attempt=0;attempt<4;attempt++){
+    const meta=await google('?fields=sheets.properties(sheetId,title,gridProperties),namedRanges(namedRangeId,name)');
+    const sheet=meta.sheets?.find(x=>x.properties.title===DN_SCHEDULE_TAB)?.properties;
+    const rev=meta.namedRanges?.find(x=>x.name===DN_SCHEDULE_REV);
+    const rows=sheet?await getSheetValues(env,id,"'Delivery Schedule'"):[];
+    const headers=rows[0]||[];
+    if(headers.length&&(headers[0]!=='Branch Code'||headers[1]!=='Branch Name'))throw Error('Delivery Schedule headers do not match. Contact admin.');
+    let row=rows.findIndex((r,i)=>i>0&&String(r[0]).trim().toUpperCase()===code), col=headers.indexOf(display);
+    if(rows.filter((r,i)=>i>0&&String(r[0]).trim().toUpperCase()===code).length>1||headers.filter(h=>h===display).length>1)throw Error('Duplicate schedule rows or dates. Contact admin.');
+    if(row>0&&col>=2&&String(rows[row]?.[col]||'').trim())return {success:true,submitted:true,date:today,value:rows[row][col]};
+    if(selection===null)return {success:true,submitted:false,date:today};
+    const sheetId=sheet?.sheetId??184726502;
+    const requests=[];
+    const nextHeaders=headers.length?[...headers]:['Branch Code','Branch Name','15/12/2026','16/12/2026','17/12/2026'];
+    // Fill missing calendar dates since the schedule start, retaining existing columns.
+    for(let d=new Date('2026-12-15T00:00:00Z');d.toISOString().slice(0,10)<=today;d.setUTCDate(d.getUTCDate()+1)){
+      const h=d.toISOString().slice(0,10).split('-').reverse().join('/');if(!nextHeaders.includes(h))nextHeaders.push(h);
+    }
+    if(!nextHeaders.includes(display))nextHeaders.push(display);
+    col=nextHeaders.indexOf(display);
+    const newBranches=directory.filter((b,i)=>directory.findIndex(x=>x.code===b.code)===i).filter(b=>!rows.some((r,i)=>i>0&&String(r[0]).trim().toUpperCase()===b.code));
+    const start=Math.max(1,rows.length);
+    if(row<0)row=start+newBranches.findIndex(b=>b.code===code);
+    const neededRows=Math.max(start+newBranches.length,row+1,2),neededCols=nextHeaders.length;
+    if(!sheet)requests.push({addSheet:{properties:{sheetId,title:DN_SCHEDULE_TAB,gridProperties:{rowCount:Math.max(100,neededRows),columnCount:Math.max(26,neededCols),frozenRowCount:1,frozenColumnCount:2}}}});
+    else {
+      if(neededRows>sheet.gridProperties.rowCount)requests.push({appendDimension:{sheetId,dimension:'ROWS',length:neededRows-sheet.gridProperties.rowCount}});
+      if(neededCols>sheet.gridProperties.columnCount)requests.push({appendDimension:{sheetId,dimension:'COLUMNS',length:neededCols-sheet.gridProperties.columnCount}});
+    }
+    if(rev)requests.push({deleteNamedRange:{namedRangeId:rev.namedRangeId}});
+    requests.push({addNamedRange:{namedRange:{namedRangeId:crypto.randomUUID(),name:DN_SCHEDULE_REV,range:{sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}});
+    const write=(r,c,values)=>({updateCells:{start:{sheetId,rowIndex:r,columnIndex:c},rows:values.map(v=>({values:v.map(cell)})),fields:'userEnteredValue'}});
+    if(nextHeaders.length!==headers.length)requests.push(write(0,0,[nextHeaders]));
+    if(newBranches.length)requests.push(write(start,0,newBranches.map(b=>[b.code,b.name])));
+    const value=DN_SCHEDULE_TYPES.map(t=>`${t}: ${selection.includes(t)?'YES':'NO'}`).join('\n');
+    requests.push(write(row,col,[[value]]));
+    requests.push({repeatCell:{range:{sheetId,startRowIndex:row,endRowIndex:row+1,startColumnIndex:col,endColumnIndex:col+1},cell:{userEnteredFormat:{wrapStrategy:'WRAP'}},fields:'userEnteredFormat.wrapStrategy'}});
+    try{await google(':batchUpdate',{requests});return {success:true,submitted:true,date:today,value};}catch(e){if(attempt===3)throw e;}
+  }
 }
 
 async function dnGetScanUsage(env, spreadsheetId) {
@@ -7836,7 +7893,7 @@ export default {
       }
 
 
-      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history|edit)$/);
+      const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history|edit|delivery-schedule)$/);
       const deliveryBrand = deliveryRouteMatch?.[1] || null;
       const deliveryRoute = deliveryRouteMatch?.[2] || null;
       const deliveryEnv = deliveryRouteMatch ? dnGoogleEnv(env, deliveryBrand) : env;
@@ -7844,6 +7901,15 @@ export default {
          BART DELIVERY NOTES — AZURE AI VISION
       ====================================================== */
 
+      if(deliveryRoute==='delivery-schedule' && ['GET','POST'].includes(request.method)) {
+        const body=request.method==='POST'?await request.json().catch(()=>({})):{};
+        const code=String(body.branch||url.searchParams.get('branch')||'').trim().toUpperCase();
+        const claims=deliveryBrand==='bart'?await bartItemClaims(request,env):await brandItemClaims(request,env,deliveryBrand);
+        if(!claims||claims.role!=='staff'||String(claims.branch).toUpperCase()!==code)return jsonResponse({success:false,message:'Session expired or branch access denied. Sign in again.'},403);
+        const selection=request.method==='POST'?body.selection:null;
+        if(request.method==='POST'&&(!Array.isArray(selection)||selection.some(t=>!DN_SCHEDULE_TYPES.includes(t))))return jsonResponse({success:false,message:'Invalid delivery selection.'},400);
+        return jsonResponse(await dnSchedule(deliveryEnv,deliveryBrand,code,selection,body.date));
+      }
       if (deliveryRoute === "edit" && request.method === "POST") {
         const body=await request.json().catch(()=>({}));
         const code=String(body.branch||"").trim().toUpperCase();
@@ -8036,7 +8102,7 @@ export default {
 
         if (body.documentType !== 'STOCK_DOCUMENT' && (Number(body.pageCount)>0 || (Array.isArray(body.ocrPages)&&body.ocrPages.length))) {
           const originals=Array.isArray(body.originalOcrPages)?body.originalOcrPages:[];
-          const warning=deliveryDateWarning(originals,dateISO);
+          const warning=deliveryDateWarning(originals,dateISO,body.referenceDeliveryDate);
           if(warning) return jsonResponse({success:false,code:'DELIVERY_DATE_VALIDATION',message:warning},400);
         }
 
