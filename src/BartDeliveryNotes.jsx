@@ -167,6 +167,31 @@ function toDeliveryISO(value) {
   return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:'';
 }
 function validDeliveryDate(value){return !!toDeliveryISO(value);}
+// Only explicitly labelled document dates are eligible; never use expiry dates.
+function detectedDeliveryDates(pages) {
+  const dates = new Set();
+  for (const page of pages) {
+    const text = String(page || '').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
+    const pattern = /(?:^|\n)[ \t]*(?:(?:delivery(?:[ \t]+note)?|document|dn)[ \t]+date|date|تاريخ(?:[ \t]+التسليم)?)[ \t]*[:：#-]?[ \t]*(?:\r?\n[ \t]*)?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)/gi;
+    for (const match of text.matchAll(pattern)) {
+      const parts=match[1].split(/[-/.]/);
+      const [y,m,d]=parts[0].length===4?parts:[parts[2],parts[0],parts[1]];
+      const iso=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+      const date=new Date(iso+'T00:00:00Z');
+      if(y!=='0000'&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso) dates.add(iso);
+    }
+  }
+  return [...dates];
+}
+function deliveryDateWarning(pages, selectedISO) {
+  const dates=detectedDeliveryDates(pages);
+  const display=iso=>iso.split('-').reverse().join('/');
+  if(!dates.length) return 'Delivery date could not be detected reliably. Check the original document and scan a clear image containing the delivery date.';
+  if(dates.length!==1) return `Conflicting delivery dates detected: ${dates.map(display).join(', ')}. Check the uploaded pages and scan the correct delivery note.`;
+  if(dates[0]!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(dates[0])}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
+  return '';
+}
+
 const emptyNote={deliveryNoteNo:'',deliveryDate:'',manualDeliveryDate:false,supplier:'',orderType:'',submittedBy:''};
 const ORDER_TYPES=['Dry Order','Food Order','Bakery Order'];
 export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
@@ -367,6 +392,10 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
       deliveryDateRef.current?.scrollIntoView({behavior:'smooth',block:'center'});
       deliveryDateRef.current?.focus({preventScroll:true});return;
     }
+    if(documentType==='DELIVERY_NOTE' && pages.length){
+      const warning=deliveryDateWarning(pages.map(p=>p.originalOcrText||''),toDeliveryISO(note.deliveryDate));
+      if(warning){setError(warning);setReviewOpen(false);window.alert(warning);deliveryDateRef.current?.scrollIntoView({behavior:'smooth',block:'center'});deliveryDateRef.current?.focus({preventScroll:true});return;}
+    }
     if(!ORDER_TYPES.includes(String(note.orderType||'').trim())){
       setError('Select Dry Order, Food Order or Bakery Order before submitting.');
       orderTypeRef.current?.scrollIntoView({behavior:'smooth',block:'center'});
@@ -389,7 +418,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
     setBusy(true);setError('');setMessage('Saving verified delivery note…');
     try{
       const feedback=rows.flatMap(r=>!r.originalFields?[]:['sku','item','ordered','delivered','quantity','detailedQty','expireDate'].filter(k=>String(r.originalFields[k]||'').trim()&&String(r.originalFields[k]||'').trim()!==String(r[k]||'').trim()).map(field=>({sku:r.sku,field,before:r.originalFields[field],after:r[field]})));
-      const d=await api(`${deliveryApiBase}/submit`,{method:'POST',body:JSON.stringify({branch:branchCode,...note,deliveryDate:note.deliveryDate,documentType,pageCount:pages.length,ocrPages:pages.map(p=>p.ocrText),items:rows.map(r=>({...r,status:'CONFIRMED'})),feedback})});
+      const d=await api(`${deliveryApiBase}/submit`,{method:'POST',body:JSON.stringify({branch:branchCode,...note,deliveryDate:note.deliveryDate,documentType,pageCount:pages.length,ocrPages:pages.map(p=>p.ocrText),originalOcrPages:pages.map(p=>p.originalOcrText||''),items:rows.map(r=>({...r,status:'CONFIRMED'})),feedback})});
       try{
         localStorage.removeItem(storageKey);
         const entry={deliveryNoteNo:note.deliveryNoteNo,transactionId:d.transactionId||'',orderType:note.orderType,submittedBy:note.submittedBy.trim(),itemCount:rows.length,pageCount:pages.length,date:new Date().toISOString()};

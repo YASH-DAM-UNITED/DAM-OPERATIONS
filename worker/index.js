@@ -6993,12 +6993,36 @@ INPUT:\n${JSON.stringify({ocr_text:annotation.text,ocr_lines:lines,sku_master:sk
   return { items, state:'READY', warnings:Array.isArray(payload.document_warnings)?payload.document_warnings.slice(0,15):[] };
 }
 
+// Only explicitly labelled document dates are eligible; never use expiry dates.
+function detectedDeliveryDates(pages) {
+  const dates = new Set();
+  for (const page of pages) {
+    const text = String(page || '').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
+    const pattern = /(?:^|\n)[ \t]*(?:(?:delivery(?:[ \t]+note)?|document|dn)[ \t]+date|date|تاريخ(?:[ \t]+التسليم)?)[ \t]*[:：#-]?[ \t]*(?:\r?\n[ \t]*)?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)/gi;
+    for (const match of text.matchAll(pattern)) {
+      const parts=match[1].split(/[-/.]/);
+      const [y,m,d]=parts[0].length===4?parts:[parts[2],parts[0],parts[1]];
+      const iso=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+      const date=new Date(iso+'T00:00:00Z');
+      if(y!=='0000'&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso) dates.add(iso);
+    }
+  }
+  return [...dates];
+}
+function deliveryDateWarning(pages, selectedISO) {
+  const dates=detectedDeliveryDates(pages);
+  const display=iso=>iso.split('-').reverse().join('/');
+  if(!dates.length) return 'Delivery date could not be detected reliably. Check the original document and scan a clear image containing the delivery date.';
+  if(dates.length!==1) return `Conflicting delivery dates detected: ${dates.map(display).join(', ')}. Check the uploaded pages and scan the correct delivery note.`;
+  if(dates[0]!==selectedISO) return `Delivery Date Mismatch\nDelivery note date: ${display(dates[0])}\nSelected date: ${display(selectedISO)}\nPlease edit the selected date before submitting.`;
+  return '';
+}
+
 function dnMetaFromText(text) {
   const t = String(text || '');
   const note = t.match(/(?:DELIVERY\s*(?:NOTE|NO|NUMBER)|DN\s*(?:NO)?)[\s:#-]*([A-Z0-9/-]{3,})/i);
-  const date = t.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/) || t.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/);
-  let iso='';
-  if (date) iso = date[1].length===4 ? `${date[1]}-${String(date[2]).padStart(2,'0')}-${String(date[3]).padStart(2,'0')}` : `${date[3]}-${String(date[2]).padStart(2,'0')}-${String(date[1]).padStart(2,'0')}`;
+  const dates=detectedDeliveryDates([t]);
+  const iso=dates.length===1?dates[0]:'';
   return { deliveryNoteNo:note?.[1] || '', deliveryDate:iso, supplier:'' };
 }
 
@@ -8008,6 +8032,12 @@ export default {
         const parsedDeliveryDate = new Date(dateISO + 'T00:00:00Z');
         if (!dateMatch || dateMatch[3] === '0000' || !Number.isFinite(parsedDeliveryDate.getTime()) || parsedDeliveryDate.toISOString().slice(0,10) !== dateISO) {
           return jsonResponse({success:false,message:'Select a valid delivery date (DD/MM/YYYY) before submission.'},400);
+        }
+
+        if (body.documentType !== 'STOCK_DOCUMENT' && (Number(body.pageCount)>0 || (Array.isArray(body.ocrPages)&&body.ocrPages.length))) {
+          const originals=Array.isArray(body.originalOcrPages)?body.originalOcrPages:[];
+          const warning=deliveryDateWarning(originals,dateISO);
+          if(warning) return jsonResponse({success:false,code:'DELIVERY_DATE_VALIDATION',message:warning},400);
         }
 
         // Validate against the current branch Stocks master, not the JSON catalog.
