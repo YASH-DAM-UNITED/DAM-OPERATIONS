@@ -6994,7 +6994,7 @@ INPUT:\n${JSON.stringify({ocr_text:annotation.text,ocr_lines:lines,sku_master:sk
   return { items, state:'READY', warnings:Array.isArray(payload.document_warnings)?payload.document_warnings.slice(0,15):[] };
 }
 
-// Extract every unique valid document date; month-first unless ISO year-first.
+// Extract all valid interpretations; ambiguous numeric dates require staff confirmation.
 function detectedDeliveryDates(pages) {
   const dates = new Set();
   for (const page of pages) {
@@ -7002,10 +7002,12 @@ function detectedDeliveryDates(pages) {
     const pattern = /(?<![\d/.-])(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?![\d/.-])/g;
     for (const match of text.matchAll(pattern)) {
       const parts=match[1].split(/[-/.]/);
-      const [y,m,d]=parts[0].length===4?parts:[parts[2],parts[0],parts[1]];
-      const iso=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
-      const date=new Date(iso+'T00:00:00Z');
-      if(y!=='0000'&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso) dates.add(iso);
+      const interpretations=parts[0].length===4?[parts]:[[parts[2],parts[1],parts[0]],[parts[2],parts[0],parts[1]]];
+      for(const [y,m,d] of interpretations){
+        const iso=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+        const date=new Date(iso+'T00:00:00Z');
+        if(y!=='0000'&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso) dates.add(iso);
+      }
     }
   }
   return [...dates];
