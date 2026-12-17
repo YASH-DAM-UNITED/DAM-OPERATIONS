@@ -84,3 +84,12 @@
 @keyframes dn-titan-travel{0%{transform:translateX(calc(-100% + 70px))}85%,100%{transform:translateX(0)}}@keyframes dn-titan-smoke{0%{transform:scale(.04,.35);opacity:.2}75%{transform:scale(.85,1);opacity:.9}90%{transform:scale(.95,1.2);opacity:.75}100%{transform:scale(1,1.35);opacity:0}}
 @media(prefers-reduced-motion:reduce){.dn-titan-ship,.dn-titan-trail{animation:none;will-change:auto}.dn-titan-ship{transform:translateX(-20%)}.dn-titan-trail{transform:scaleX(.65);opacity:.7}}
 .dn-schedule-modal .dn-schedule-saved{display:flex;align-items:center;gap:9px;color:#16a36e;font-weight:700;padding:12px 0}
+
+/* Top-aligned daily schedule, including short mobile viewports. */
+.dn-schedule-overlay.dn-schedule-overlay-top{display:flex;align-items:flex-start;justify-content:center;padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.dn-schedule-overlay-top .dn-schedule-modal{flex:0 1 440px;min-width:0;max-height:calc(100vh - 32px);max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom)));overscroll-behavior:contain}
+/* Date guidance remains readable in both themes. */
+.dnv2 .dn-date-format{font-size:12px;font-weight:600;color:var(--muted)}
+.dnv2 .dn-date-guidance{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid #d995164d;border-left:3px solid #d99516;border-radius:8px;background:#d9951610;color:var(--text);font-size:12px;font-weight:400;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+.dnv2 .dn-date-guidance strong{font-size:12px;font-weight:700}
+.dnv2 .dn-date-example{color:var(--muted)}
