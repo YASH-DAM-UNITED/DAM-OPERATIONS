@@ -93,3 +93,9 @@
 .dnv2 .dn-date-guidance{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid #d995164d;border-left:3px solid #d99516;border-radius:8px;background:#d9951610;color:var(--text);font-size:12px;font-weight:400;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 .dnv2 .dn-date-guidance strong{font-size:12px;font-weight:700}
 .dnv2 .dn-date-example{color:var(--muted)}
+
+/* Keep the schedule above dashboard stacking contexts and make Back touch-friendly. */
+.dnv2.dn-schedule-portal{display:contents}
+.dn-schedule-portal .dn-schedule-overlay{z-index:2147483000}
+.dn-schedule-top .dn-schedule-back{display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;width:44px;height:44px;padding:0;position:relative;z-index:1;pointer-events:auto;touch-action:manipulation;border-radius:9px}
+.dn-schedule-top .dn-schedule-back:not(:disabled):hover{background:var(--surface2)}
