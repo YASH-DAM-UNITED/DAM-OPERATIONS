@@ -182,7 +182,7 @@ function corsHeaders() {
     "Access-Control-Allow-Origin": "*",
 
     "Access-Control-Allow-Headers":
-      "Content-Type, X-Admin-Key, X-Bart-Items-Token, X-Brand-Items-Token",
+      "Content-Type, X-Admin-Key, X-Bart-Items-Token, X-Brand-Items-Token, X-Delivery-Token",
 
     "Access-Control-Allow-Methods":
       "GET, POST, DELETE, OPTIONS",
@@ -7234,6 +7234,40 @@ function dnGoogleEnv(env, brand) {
   });
 }
 
+// Delivery-only credentials: reuse a complete configured pair for the approved account.
+function dnStaffGoogleEnv(env, brand) {
+  if (brand === 'bart') return env;
+  const expected = 'variance-calculator@variance-calculator.iam.gserviceaccount.com';
+  const prefixes = [brand.toUpperCase()+'_', 'GLOR_', 'MOOMA_', '', 'ADMIN_', 'TOP_MANAGEMENT_'];
+  const pairs = prefixes.map(p=>[env[p+'GOOGLE_CLIENT_EMAIL'],env[p+'GOOGLE_PRIVATE_KEY']]);
+  pairs.push([env.GOOGLE_CLIENT_EMAIL_2,env.GOOGLE_PRIVATE_KEY_2],[env.ADMIN_GOOGLE_CLIENT_EMAIL_2,env.ADMIN_GOOGLE_PRIVATE_KEY_2]);
+  const pair = pairs.find(([email,key])=>String(email||'').trim().toLowerCase()===expected && key);
+  if (!pair) throw Error(`${brand.toUpperCase()} Delivery Notes: approved Google service account credentials are not configured.`);
+  return Object.assign(Object.create(env), {GOOGLE_CLIENT_EMAIL:pair[0],GOOGLE_PRIVATE_KEY:pair[1],GOOGLE_CLIENT_EMAIL_2:undefined,GOOGLE_PRIVATE_KEY_2:undefined,DN_GOOGLE_ACCOUNT_ID:`${brand}-staff-delivery`});
+}
+function dnSessionSecret(env,brand) {
+  return String(env.DELIVERY_SESSION_SECRET || adminLoginSecret(env) || dnStaffGoogleEnv(env,brand).GOOGLE_PRIVATE_KEY || '');
+}
+async function dnStaffToken(env,brand,branch) {
+  const secret=dnSessionSecret(env,brand);
+  if(!secret) throw Error('Delivery session signing secret missing.');
+  const payload=adminB64Url(new TextEncoder().encode(JSON.stringify({role:'delivery-staff',brand,branch:String(branch).trim().toUpperCase(),exp:Date.now()+8*60*60*1000})));
+  return `${payload}.${await adminSign('delivery-session:'+payload,secret)}`;
+}
+async function dnStaffClaims(request,env,brand) {
+  try {
+    const [payload,sig,...extra]=String(request.headers.get('X-Delivery-Token')||'').split('.');
+    if(!payload||!sig||extra.length)return null;
+    const secret=dnSessionSecret(env,brand); if(!secret)return null;
+    const expected=await adminSign('delivery-session:'+payload,secret);
+    if(expected.length!==sig.length)return null;
+    let diff=0;for(let i=0;i<sig.length;i++)diff|=sig.charCodeAt(i)^expected.charCodeAt(i);if(diff)return null;
+    const raw=payload.replace(/-/g,'+').replace(/_/g,'/');
+    const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw+'='.repeat((4-raw.length%4)%4)),x=>x.charCodeAt(0))));
+    return data.role==='delivery-staff'&&data.brand===brand&&data.exp>Date.now()?data:null;
+  }catch{return null;}
+}
+
 async function extraMasterTab(env, brand) {
   const config = EXTRA_BRANDS[brand];
   if (!config) throw Error('Unsupported brand.');
@@ -7801,7 +7835,7 @@ export default {
     if (url.pathname.startsWith('/api/admin/top-management/')) {
       return handleTopManagement(request, env, {
         authorized: verifyAdminSession,
-        schedule: async (e,brand)=>{const id=e[brand==='bart'?'MASTER_SHEET_ID':brand.toUpperCase()+'_MASTER_SHEET_ID'];if(!id)throw Error('Master sheet not configured');try{return await getSheetValues(dnGoogleEnv(e,brand),id,"'Delivery Schedule'");}catch(err){if(/Unable to parse range/i.test(err.message))return [];throw err;}},
+        schedule: async (e,brand)=>{const id=e[brand==='bart'?'MASTER_SHEET_ID':brand.toUpperCase()+'_MASTER_SHEET_ID'];if(!id)throw Error('Master sheet not configured');try{return await getSheetValues(dnStaffGoogleEnv(e,brand),id,"'Delivery Schedule'");}catch(err){if(/Unable to parse range/i.test(err.message))return [];throw err;}},
         branches: async (e, brand) => brand === 'bart' ? (await adminReadBartMaster(e)).map(b=>({code:b.code,name:b.name,sheetId:b.sheetId})) : (await extraBranchDirectory(dnGoogleEnv(e,brand),brand)).map(b=>({code:b.code,name:b.name,sheetId:b.sheet_id})),
         read: (e, sheetId, range, brand) => getSheetValues(brand!=="bart"?dnGoogleEnv(e,brand):Object.assign(Object.create(e), {
           GOOGLE_CLIENT_EMAIL: e.TOP_MANAGEMENT_GOOGLE_CLIENT_EMAIL,
@@ -7820,10 +7854,11 @@ export default {
     if(brandLogin && request.method==='POST') {
       const brand=brandLogin[1];
       const response=await (brand==='glor'?handleGlorRequest:handleMoomaRequest)(request,env);
-      if(!response.ok || !env[`${brand.toUpperCase()}_ALTER_ITEMS_PASSWORD`])return response;
+      if(!response.ok)return response;
       const data=await response.clone().json();
       if(!data.success||!data.branch?.code)return response;
-      data.branch.staffToken=await brandItemToken(env,{role:'staff',branch:data.branch.code},brand);
+      if(env[`${brand.toUpperCase()}_ALTER_ITEMS_PASSWORD`]) data.branch.staffToken=await brandItemToken(env,{role:'staff',branch:data.branch.code},brand);
+      try { data.branch.deliveryToken=await dnStaffToken(env,brand,data.branch.code); } catch(e) { console.error('Delivery session configuration unavailable',brand); }
       return jsonResponse(data);
     }
     // 👇 PASTE IT HERE
@@ -7900,7 +7935,13 @@ export default {
       const deliveryRouteMatch = url.pathname.match(/^\/api\/staff\/(bart|glor|mooma)\/delivery-notes\/(stock-master|reparse|preflight|scan-status|scan|submit|history|edit|delivery-schedule)$/);
       const deliveryBrand = deliveryRouteMatch?.[1] || null;
       const deliveryRoute = deliveryRouteMatch?.[2] || null;
-      const deliveryEnv = deliveryRouteMatch ? dnGoogleEnv(env, deliveryBrand) : env;
+      if(deliveryRouteMatch && deliveryBrand !== 'bart') {
+        const body=request.method==='POST'?await request.clone().json().catch(()=>({})):{};
+        const code=String(body.branch||url.searchParams.get('branch')||'').trim().toUpperCase();
+        const claims=await dnStaffClaims(request,env,deliveryBrand);
+        if(!claims||claims.branch!==code||!code.startsWith(deliveryBrand==='glor'?'G':'M'))return jsonResponse({success:false,message:'Session expired or branch access denied. Sign in again.'},403);
+      }
+      const deliveryEnv = deliveryRouteMatch ? dnStaffGoogleEnv(env, deliveryBrand) : env;
       /* ======================================================
          BART DELIVERY NOTES — AZURE AI VISION
       ====================================================== */
@@ -7908,8 +7949,8 @@ export default {
       if(deliveryRoute==='delivery-schedule' && ['GET','POST'].includes(request.method)) {
         const body=request.method==='POST'?await request.json().catch(()=>({})):{};
         const code=String(body.branch||url.searchParams.get('branch')||'').trim().toUpperCase();
-        const claims=deliveryBrand==='bart'?await bartItemClaims(request,env):await brandItemClaims(request,env,deliveryBrand);
-        if(!claims||claims.role!=='staff'||String(claims.branch).toUpperCase()!==code)return jsonResponse({success:false,message:'Session expired or branch access denied. Sign in again.'},403);
+        const claims=deliveryBrand==='bart'?await bartItemClaims(request,env):null;
+        if(deliveryBrand==='bart'&&(!claims||claims.role!=='staff'||String(claims.branch).toUpperCase()!==code))return jsonResponse({success:false,message:'Session expired or branch access denied. Sign in again.'},403);
         const selection=request.method==='POST'?body.selection:null;
         if(request.method==='POST'&&(!Array.isArray(selection)||selection.some(t=>!DN_SCHEDULE_TYPES.includes(t))))return jsonResponse({success:false,message:'Invalid delivery selection.'},400);
         const saved=await dnSchedule(deliveryEnv,deliveryBrand,code,selection,body.date);
@@ -7919,8 +7960,8 @@ export default {
       if (deliveryRoute === "edit" && request.method === "POST") {
         const body=await request.json().catch(()=>({}));
         const code=String(body.branch||"").trim().toUpperCase();
-        const claims=deliveryBrand==="bart"?await bartItemClaims(request,env):await brandItemClaims(request,env,deliveryBrand);
-        if(!claims||claims.role!=="staff"||String(claims.branch).toUpperCase()!==code)return jsonResponse({success:false,message:"Session expired or branch access denied. Sign in again."},403);
+        const claims=deliveryBrand==="bart"?await bartItemClaims(request,env):null;
+        if(deliveryBrand==="bart"&&(!claims||claims.role!=="staff"||String(claims.branch).toUpperCase()!==code))return jsonResponse({success:false,message:"Session expired or branch access denied. Sign in again."},403);
         const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
         if(!branch)return jsonResponse({success:false,message:"Branch not found."},404);
         const rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:L");

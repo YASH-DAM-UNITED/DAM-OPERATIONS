@@ -10,7 +10,7 @@ function safeQuantity(v) {
   const text = String(v ?? "").trim();
   return text && text.length <= 65 && !/[\n\r|;]/.test(text) && (text.match(/\b\d+(?:[.,]\d+)?\b/g) || []).length <= 3 && quantityPattern.test(text) ? text : "";
 }
-function api(path, options={}) {
+function requestApi(path, options={}) {
   return fetch(path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}}).then(async res=>{
     const data=await res.json().catch(()=>({}));
     if(!res.ok || data.success===false) throw new Error(data.message||`Request failed (${res.status})`);
@@ -203,6 +203,7 @@ const emptyNote={deliveryNoteNo:'',deliveryDate:'',manualDeliveryDate:false,supp
 const ORDER_TYPES=['Dry Order','Food Order','Bakery Order'];
 export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
   const deliveryBrand = ["bart","glor","mooma"].includes(brand) ? brand : "bart";
+  const api=(path,options={})=>requestApi(path,{...options,headers:{...(options.headers||{}),...(deliveryBrand==='bart'?{}:{'X-Delivery-Token':branch?.deliveryToken||''})}});
   const deliveryApiBase = `/api/staff/${deliveryBrand}/delivery-notes`;
   const branchCode=String(branch?.code||branch?.BranchCode||branch?.branchCode||'').trim().toUpperCase();
   const storageKey=`dam-delivery-v3:${branchCode}`;
@@ -217,7 +218,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
     setSchedule(old=>({...old,state:'checking',error:''}));
     try{const d=await api(`${deliveryApiBase}/delivery-schedule?branch=${encodeURIComponent(branchCode)}`,{headers:scheduleHeaders(),cache:'no-store'});setSchedule({state:d.submitted?'done':'open',date:d.date,error:''});}catch(e){setSchedule(old=>({...old,state:'error',error:e.message}));}
   }
-  useEffect(()=>{if(branchCode)checkSchedule();},[branchCode,deliveryBrand,branch?.staffToken]);
+  useEffect(()=>{if(branchCode)checkSchedule();},[branchCode,deliveryBrand,branch?.staffToken,branch?.deliveryToken]);
   useEffect(()=>{if(schedule.state==='success'){const timer=setTimeout(()=>setSchedule(old=>({...old,state:'done'})),650);return()=>clearTimeout(timer);}},[schedule.state]);
   function leaveSchedule(event){
     event.preventDefault();
@@ -471,7 +472,7 @@ export default function BartDeliveryNotes({branch,onBack,brand="bart"}){
       window.setTimeout(()=>onBack?.(),3000);
     }catch(e){setError(e.message);setMessage('');}finally{setBusy(false);}
   }
-  if(showHistory)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-container"><DeliveryHistoryView branchLabel={`${branchCode} · ${branch?.name||branch?.BranchName||''}`.replace(/ · $/,'')} history={serverHistory} busy={historyBusy} error={historyError} onBack={()=>setShowHistory(false)} onRefresh={openHistory} onSave={async (h,draft)=>{const token=branch?.staffToken;if(!token)throw new Error("Please sign in again to edit delivery notes.");const d=await api(`${deliveryApiBase}/edit`,{method:"POST",headers:{[deliveryBrand==="bart"?"X-Bart-Items-Token":"X-Brand-Items-Token"]:token},body:JSON.stringify({branch:branchCode,transactionId:h.transactionId,original:h,changes:draft})});setServerHistory(old=>old.map(x=>x.transactionId===h.transactionId?d.note:x));}}/></div></main>;
+  if(showHistory)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-container"><DeliveryHistoryView branchLabel={`${branchCode} · ${branch?.name||branch?.BranchName||''}`.replace(/ · $/,'')} history={serverHistory} busy={historyBusy} error={historyError} onBack={()=>setShowHistory(false)} onRefresh={openHistory} onSave={async (h,draft)=>{const token=deliveryBrand==="bart"?branch?.staffToken:branch?.deliveryToken;if(!token)throw new Error("Please sign in again to edit delivery notes.");const d=await api(`${deliveryApiBase}/edit`,{method:"POST",headers:{[deliveryBrand==="bart"?"X-Bart-Items-Token":"X-Delivery-Token"]:token},body:JSON.stringify({branch:branchCode,transactionId:h.transactionId,original:h,changes:draft})});setServerHistory(old=>old.map(x=>x.transactionId===h.transactionId?d.note:x));}}/></div></main>;
   if(submitted)return <main className={`dnv2 theme-${theme}`}><div className="dnv2-success"><CheckCircle2 size={76}/><h1>Delivery note submitted</h1><p>Saved as one verified transaction.</p><strong>{submitted.deliveryNoteNo}</strong>{submitted.transactionId&&<small>Transaction: {submitted.transactionId}</small>}<p>Returning to Staff Dashboard…</p></div></main>;
   return <main className={`dnv2 theme-${theme}`}>
     {schedule.state!=='done'&&createPortal(<div className={`dnv2 theme-${theme} dn-schedule-portal`}><div className="dn-schedule-overlay dn-schedule-overlay-top" role="dialog" aria-modal="true" aria-label="Today's Delivery Schedule"><section className="dn-schedule-modal"><div className="dn-schedule-top"><span>{deliveryBrand.toUpperCase()} · STAFF PORTAL</span><button type="button" disabled={schedule.state==='saving'} className="dn-schedule-back" onClick={leaveSchedule} aria-label="Skip schedule and return to dashboard" title="Back to dashboard (skip schedule)"><ArrowLeft size={20}/></button></div><h2>Today's Delivery Schedule</h2><p>{schedule.date.split('-').reverse().join('/')} · {branchCode}</p>{schedule.state==='success'?<p role="status" className="dn-schedule-saved"><CheckCircle2 size={22}/> Schedule submitted successfully</p>:schedule.state==='checking'?<p role="status">Checking today's schedule…</p>:schedule.state==='error'?<><p role="alert">{schedule.error}</p><button className="dnv2-button primary" onClick={checkSchedule}>Retry</button></>:<><p>Select all deliveries expected at your branch today.</p><div className="dn-schedule-options">{SCHEDULE_TYPES.map(([type,desc])=><button type="button" key={type} disabled={schedule.state==='saving'} aria-pressed={scheduleTypes.includes(type)} className={scheduleTypes.includes(type)?'selected':''} onClick={()=>setScheduleTypes(old=>old.includes(type)?old.filter(t=>t!==type):[...old,type])}><PackageCheck size={24}/><span><strong>{type}</strong><small>{desc}</small></span><span className="dn-schedule-check">{scheduleTypes.includes(type)&&<Check size={16}/>}</span></button>)}</div><p>{scheduleTypes.length} of 3 delivery types selected{!scheduleTypes.length?' · All will be recorded as NO':''}</p>{schedule.state==='saving'?<><TitanFlight/><p role="status">Saving delivery schedule…</p></>:<button type="button" className="dn-schedule-submit" onClick={saveSchedule}>Submit Delivery Schedule →</button>}{schedule.error&&<p role="alert">{schedule.error} <button type="button" onClick={checkSchedule}>Check again</button></p>}</>}</section></div></div>,document.body)}
