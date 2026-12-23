@@ -7110,14 +7110,25 @@ function dnSaudiDate() {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+// Schedule only: Riyadh operational day starts at 04:00 (UTC+03:00).
+// Shift the instant before formatting; scan quotas retain calendar-day logic.
+function dnScheduleOperationalDate(now = new Date()) {
+  const shifted = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(shifted);
+  const get = type => parts.find(p => p.type === type)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 // Daily delivery schedule: one cell per branch/date, atomic revision guard.
 const DN_SCHEDULE_TAB='Delivery Schedule', DN_SCHEDULE_REV='DAM_DELIVERY_SCHEDULE_REV';
 const DN_SCHEDULE_TYPES=['DRY','FOOD','BAKERY'];
 async function dnSchedule(env,brand,code,selection,expectedDate) {
   const id=env[brand==='bart'?'MASTER_SHEET_ID':brand.toUpperCase()+'_MASTER_SHEET_ID'];
   if(!id)throw Error('Brand master sheet is not configured.');
-  const today=dnSaudiDate(), display=today.split('-').reverse().join('/');
-  if(selection!==null && expectedDate!==today)throw Error('The Saudi date has changed. Reopen the delivery page.');
+  const today=dnScheduleOperationalDate(), display=today.split('-').reverse().join('/');
+  if(selection!==null && expectedDate!==today)throw Error('The delivery schedule day has changed (4:00 AM Saudi time). Check again or reopen the delivery page.');
   const google=async(suffix,body)=>{
     const res=await googleRequest(env,token=>fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}${suffix}`,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}));
     const data=await res.json();if(!res.ok)throw Error(data.error?.message||'Delivery schedule sheet operation failed.');return data;
