@@ -838,22 +838,17 @@ function parseCart(t) {
     .split("\n")
     .map((x) => Number(x) || 0);
 
-  return a.map((name, i) => ({
-    name: name.replace(
-      /\s*\[[^\]]*\]\s*$/,
-      ""
-    ),
-
-    sku:
-      (
-        name.match(
-          /\[([^\]]+)\]/
-        ) || []
-      )[1] || "",
-
-    qty: q[i] || 0,
-    uom: String(t.itemUoms || "").split("\n")[i] || "",
-  }));
+  return a.map((line, i) => {
+    const modern = line.match(/^\[([^\]]*)\]\s*(.*?)\s+\(([^()]*)\)\s*$/);
+    const legacy = line.match(/^(.*?)\s*\[([^\]]*)\]\s*$/);
+    const embedded = modern?.[3].match(/^\S+\s+(.*)$/);
+    return {
+      name: (modern ? modern[2] : legacy ? legacy[1] : line).trim(),
+      sku: (modern ? modern[1] : legacy ? legacy[2] : "").trim(),
+      qty: q[i] || 0,
+      uom: String(t.itemUoms || "").split("\n")[i] || embedded?.[1] || "",
+    };
+  });
 }
 
 async function applyStock(
@@ -969,7 +964,7 @@ async function createTransfer(env, b) {
       id,
       `${o.code} - ${o.name}`,
       `${d.code} - ${d.name}`,
-      cart.map(x => `• ${x.name} [${x.sku || ""}]`).join("\n"),
+      cart.map(x => `• [${x.sku || ""}] ${x.name} (${Number(x.qty)} ${x.uom || x.UOM || ""})`).join("\n"),
       cart.map(x => Number(x.qty)).join("\n"),
       b.reason || "",
       "AwaitingReceipt",
