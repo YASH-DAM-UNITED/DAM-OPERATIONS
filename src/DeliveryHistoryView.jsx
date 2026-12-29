@@ -104,7 +104,7 @@ function NoteCard({ h, index, onSave }) {
   const fields = [ ["deliveryNoteNo","Delivery note number"], ["deliveryDate","Delivery date (DD/MM/YYYY)"], ["supplier","Supplier"], ["submittedBy","Staff name"], ["orderType","Order type"] ];
   function beginEdit() {
     setMessage(""); setFailed(false);
-    setDraft({...Object.fromEntries(fields.map(([k])=>[k,h[k]||""])), items:parseItems(h.items).map(x=>({ordered:x.ordered,delivered:x.delivered,qty:x.qty}))});
+    setDraft({...Object.fromEntries(fields.map(([k])=>[k,h[k]||""])), receivedTime:h.receivedTime||'', items:parseItems(h.items).map(x=>({ordered:x.ordered,delivered:x.delivered,qty:x.qty}))});
   }
   async function saveEdit(e) {
     e.preventDefault(); setSaving(true); setMessage(""); setFailed(false);
@@ -161,14 +161,14 @@ function NoteCard({ h, index, onSave }) {
           {!draft && <button type="button" className="dhx-btn solid" onClick={beginEdit}>Edit delivery note</button>}
           {draft && <form className="dhx-edit" onSubmit={saveEdit}>
             <fieldset disabled={saving}>
-              <div className="dhx-edit-fields">{fields.map(([k,label])=><label key={k}>{label}{k==="orderType"?<select required value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}><option value="">Select order type</option>{["Dry Order","Food Order","Bakery Order"].map(t=><option key={t}>{t}</option>)}</select>:<input required={k!=="supplier"} value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}/>}</label>)}</div>
+              <div className="dhx-edit-fields">{fields.map(([k,label])=><label key={k}>{label}{k==="orderType"?<select required value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}><option value="">Select order type</option>{["Dry Order","Food Order","Bakery Order"].map(t=><option key={t}>{t}</option>)}</select>:<input required={k!=="supplier"} value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}/>}</label>)}{draft.orderType==="Bakery Order"&&<label>Received time (Saudi time)<input type="time" required={!!h.receivedTime||h.orderType!=="Bakery Order"} value={draft.receivedTime} onChange={e=>setDraft(d=>({...d,receivedTime:e.target.value}))}/></label>}</div>
               <div className="dhx-table-wrap"><table className="dhx-table"><thead><tr><th>Product (locked)</th><th>UOM</th><th>Ordered / Qty</th><th>Delivered</th></tr></thead><tbody>{items.map((x,i)=><tr key={i}><td><b>{x.item}</b><small>{x.sku}</small></td><td>{x.uom}</td>{x.qty!==""?<><td><input aria-label={`Quantity ${x.item}`} inputMode="decimal" value={draft.items[i].qty} onChange={e=>changeQty(i,"qty",e.target.value)}/></td><td>—</td></>:<>{["ordered","delivered"].map(k=><td key={k}><input aria-label={`${k} ${x.item}`} inputMode="decimal" value={draft.items[i][k]} onChange={e=>changeQty(i,k,e.target.value)}/></td>)}</>}</tr>)}</tbody></table></div>
               <div className="dhx-edit-actions"><button type="button" className="dhx-btn ghost" onClick={()=>{setDraft(null);setMessage("");}}>Cancel</button><button className="dhx-btn solid" type="submit">{saving?"Saving…":"Submit Changes"}</button></div>
             </fieldset>
           </form>}
 
           <div className="dhx-facts">
-            <div><small>Delivery date</small><strong>{h.deliveryDate || "—"}</strong></div>
+            <div><small>Delivery date</small><strong>{h.deliveryDate || "—"}</strong></div>{h.receivedTime&&<div><small>Received time (Saudi time)</small><strong>{h.receivedTime}</strong></div>}
             <div><small>Submitted</small><strong>{h.date || "—"}</strong></div>
             <div><small>Branch</small><strong>{h.branch || "—"}</strong></div>
             <div><small>Transaction</small><strong className="mono">{h.transactionId}</strong></div>

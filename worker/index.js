@@ -7051,8 +7051,14 @@ async function dnEnsureDeliverySheet(env, spreadsheetId) {
 
   const sheetId = Number(sheet?.properties?.sheetId ?? sheet?.sheetId);
   const headers = ["Timestamp","Transaction ID","Branch","Delivery Note No","Delivery Date","Supplier","Pages","Total Items","Items Data","Submitted By","OCR Raw","Order Type"];
-  let rows = [];
-  try { rows = await getSheetValues(env, spreadsheetId, "'Delivery Note'!A1:L2"); } catch {}
+  // M:N are reserved for the existing daily scan counter. O:P are per-note metadata.
+  const gridColumns=Number(sheet?.properties?.gridProperties?.columnCount||0);
+  if(gridColumns&&gridColumns<16){
+    const resizeUrl=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`;
+    const resize=await googleRequest(env,token=>fetch(resizeUrl,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({requests:[{appendDimension:{sheetId,dimension:'COLUMNS',length:16-gridColumns}}]})}));
+    if(!resize.ok)throw Error('Could not extend Delivery Note columns for original OCR and receipt time.');
+  }
+  const rows = await getSheetValues(env, spreadsheetId, "'Delivery Note'!A1:P2");
   if (!rows.length || String(rows[0]?.[0] || '').trim() !== 'Timestamp') {
     await batchWriteSheet(env, spreadsheetId, [{ range:"'Delivery Note'!A1:L1", values:[headers] }]);
   }
@@ -7063,6 +7069,12 @@ async function dnEnsureDeliverySheet(env, spreadsheetId) {
     await batchWriteSheet(env, spreadsheetId, [{range:"'Delivery Note'!L1",values:[["Order Type"]]}]);
   }
 
+  const extraHeaders=["Original OCR","Received Time"];
+  if(extraHeaders.some((name,i)=>String(rows[0]?.[14+i]||'').trim()&&String(rows[0]?.[14+i]).trim()!==name))throw Error('Delivery Note column O or P already has another header.');
+  if(extraHeaders.some((name,i)=>String(rows[0]?.[14+i]||'').trim()!==name)){
+    await batchWriteSheet(env,spreadsheetId,[{range:"'Delivery Note'!O1:P1",values:[extraHeaders]}]);
+  }
+
   if (Number.isFinite(sheetId)) {
     const formatUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`;
     const widths = [155,210,120,180,125,180,70,90,620,150,360,150];
@@ -7071,6 +7083,8 @@ async function dnEnsureDeliverySheet(env, spreadsheetId) {
       { repeatCell:{ range:{sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:12}, cell:{userEnteredFormat:{textFormat:{bold:true},wrapStrategy:'WRAP',verticalAlignment:'MIDDLE'}}, fields:'userEnteredFormat(textFormat,wrapStrategy,verticalAlignment)' } },
       { repeatCell:{ range:{sheetId,startRowIndex:1,startColumnIndex:0,endColumnIndex:12}, cell:{userEnteredFormat:{wrapStrategy:'WRAP',verticalAlignment:'TOP'}}, fields:'userEnteredFormat(wrapStrategy,verticalAlignment)' } },
     ];
+    requests.push({repeatCell:{range:{sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:14,endColumnIndex:16},cell:{userEnteredFormat:{textFormat:{bold:true},wrapStrategy:'WRAP'}},fields:'userEnteredFormat(textFormat,wrapStrategy)'}});
+    requests.push({updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:14,endIndex:15},properties:{pixelSize:360},fields:'pixelSize'}},{updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:15,endIndex:16},properties:{pixelSize:130},fields:'pixelSize'}});
     widths.forEach((pixelSize, i) => requests.push({updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:i,endIndex:i+1},properties:{pixelSize},fields:'pixelSize'}}));
     await googleRequest(env, token => fetch(formatUrl,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({requests})}));
   }
@@ -7975,7 +7989,7 @@ export default {
         if(deliveryBrand==="bart"&&(!claims||claims.role!=="staff"||String(claims.branch).toUpperCase()!==code))return jsonResponse({success:false,message:"Session expired or branch access denied. Sign in again."},403);
         const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
         if(!branch)return jsonResponse({success:false,message:"Branch not found."},404);
-        const rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:L");
+        const rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:P");
         const matches=rows.map((r,i)=>({r,i})).filter(x=>x.r[1]===body.transactionId);
         if(matches.length!==1)return jsonResponse({success:false,message:"Delivery note not uniquely found."},409);
         const {r,i}=matches[0];
@@ -7989,21 +8003,30 @@ export default {
         if(!Array.isArray(c.items)||c.items.length!==lines.length)return jsonResponse({success:false,message:"Product rows cannot be changed."},400);
         let updated;
         try { updated=lines.map((line,j)=>line.split(/(\s+\|\s+)/).map(part=>{const match=part.match(/^(ORDERED|DELIVERED|QTY):\s*(.*)$/);if(!match)return part;const key=match[1].toLowerCase();const v=String(c.items[j]?.[key]??"").trim();if(v!==match[2].trim()&&!/^\d+(?:[.,]\d+)?$/.test(v))throw Error("Enter valid non-negative quantities.");return v===match[2].trim()?part:`${match[1]}: ${v}`;}).join("")).join("\n"); }catch(e){return jsonResponse({success:false,message:e.message},400);}
+        const previousTime=String(r[15]||'');
+        const receivedTime=order==='Bakery Order'?String(c.receivedTime??previousTime).trim():'';
+        if(order==='Bakery Order'&&(receivedTime||previousTime||r[11]!=='Bakery Order')&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(receivedTime))return jsonResponse({success:false,message:'Enter a valid Bakery received time.'},400);
+        if(String(body.original?.receivedTime??'')!==previousTime)return jsonResponse({success:false,message:'Record changed. Refresh history before editing.'},409);
         const next=keys.map((k,j)=>r[j]??"");next[3]=no;next[4]=date;next[5]=supplier;next[8]=updated;next[9]=staff;next[11]=order;
         const range=`'Delivery Note'!D${i+2}:L${i+2}`;
-        const endpoint=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(branch.sheet_id)}/values/${encodeURIComponent(range)}?valueInputOption=RAW`;
-        const result=await googleRequest(deliveryEnv,token=>fetch(endpoint,{method:"PUT",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({values:[next.slice(3)]})}));
+        const data=[{range,values:[next.slice(3)]}];
+        if(receivedTime!==previousTime){
+          await dnEnsureDeliverySheet(deliveryEnv,branch.sheet_id);
+          data.push({range:`'Delivery Note'!P${i+2}`,values:[[receivedTime]]});
+        }
+        const batchEndpoint=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(branch.sheet_id)}/values:batchUpdate`;
+        const result=await googleRequest(deliveryEnv,token=>fetch(batchEndpoint,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({valueInputOption:'RAW',data})}));
         if(!result.ok)throw Error("Google Sheets update failed.");
         await invalidateDelivery(env,deliveryBrand,code);
-        return jsonResponse({success:true,note:Object.fromEntries(keys.map((k,j)=>[k,next[j]]))});
+        return jsonResponse({success:true,note:{...Object.fromEntries(keys.map((k,j)=>[k,next[j]])),receivedTime}});
       }
       if (deliveryRoute === "history" && request.method === "GET") {
         const code=String(url.searchParams.get("branch")||"").trim().toUpperCase();
         const branch=await dnBrandBranch(deliveryEnv,deliveryBrand,code);
         if(!branch)return jsonResponse({success:false,message:"Branch not found."},404);
         let rows;
-        try { rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:L"); } catch(e) { if(/unable to parse range/i.test(String(e.message))) rows=[]; else throw e; }
-        return jsonResponse({success:true,history:rows.filter(r=>r[1]).reverse().map(r=>({date:r[0],transactionId:r[1],branch:r[2],deliveryNoteNo:r[3],deliveryDate:r[4],supplier:r[5],pageCount:r[6],itemCount:r[7],items:r[8],submittedBy:r[9],ocr:r[10],orderType:r[11]}))});
+        try { rows=await getSheetValues(deliveryEnv,branch.sheet_id,"'Delivery Note'!A2:P"); } catch(e) { if(/unable to parse range/i.test(String(e.message))) rows=[]; else throw e; }
+        return jsonResponse({success:true,history:rows.filter(r=>r[1]).reverse().map(r=>({date:r[0],transactionId:r[1],branch:r[2],deliveryNoteNo:r[3],deliveryDate:r[4],supplier:r[5],pageCount:r[6],itemCount:r[7],items:r[8],submittedBy:r[9],ocr:r[10],orderType:r[11],receivedTime:String(r[15]||'')}))});
       }
       if (deliveryRoute === "stock-master" && request.method === "GET") {
         const branchCode = String(url.searchParams.get("branch") || "").trim().toUpperCase();
@@ -8159,9 +8182,13 @@ export default {
           return jsonResponse({success:false,message:'Select a valid delivery date (DD/MM/YYYY) before submission.'},400);
         }
 
-        if (body.documentType !== 'STOCK_DOCUMENT' && (Number(body.pageCount)>0 || (Array.isArray(body.ocrPages)&&body.ocrPages.length))) {
+        const receivedTime=orderType==='Bakery Order'?String(body.receivedTime||'').trim():'';
+        if(orderType==='Bakery Order'&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(receivedTime))return jsonResponse({success:false,message:'Confirm the actual Bakery received date and time (Saudi time).'},400);
+        // Bakery is reported by actual receipt date, not the printed document date.
+        if (orderType!=='Bakery Order' && body.documentType !== 'STOCK_DOCUMENT' && (Number(body.pageCount)>0 || (Array.isArray(body.ocrPages)&&body.ocrPages.length))) {
           const originals=Array.isArray(body.originalOcrPages)?body.originalOcrPages:[];
-          const warning=deliveryDateWarning(originals,dateISO,body.referenceDeliveryDate);
+          const validationPages=originals.length?originals.map((t,i)=>t||body.ocrPages?.[i]||''):Array.isArray(body.ocrPages)?body.ocrPages:[];
+          const warning=deliveryDateWarning(validationPages,dateISO,body.referenceDeliveryDate);
           if(warning) return jsonResponse({success:false,code:'DELIVERY_DATE_VALIDATION',message:warning},400);
         }
 
@@ -8201,10 +8228,12 @@ export default {
         const itemsData = dnItemsCell(safeItems);
         const ocrRaw = Array.isArray(body.ocrPages) ? body.ocrPages.map((t,i)=>`PAGE ${i+1}\n${String(t||'')}`).join('\n\n') : '';
 
-        const appendResult = await appendSheetRow(deliveryEnv, branch.sheet_id, "'Delivery Note'!A:L", [
+        const originalOcr = Array.isArray(body.originalOcrPages) ? body.originalOcrPages.map((t,i)=>String(t??'').trim()?`PAGE ${i+1}\n${String(t)}`:'').filter(Boolean).join('\n\n') : '';
+        if(originalOcr.length>50000)return jsonResponse({success:false,message:'Original OCR exceeds the Google Sheets cell limit. Submit fewer scanned pages at a time.'},400);
+        const appendResult = await appendSheetRow(deliveryEnv, branch.sheet_id, "'Delivery Note'!A:P", [
           formatJeddahTimestamp(), transactionId, `${branch.code} - ${branch.name}`, deliveryNoteNo,
           deliveryDate, String(body.supplier || ''), pageCount, safeItems.length,
-          itemsData, submittedBy, ocrRaw, orderType
+          itemsData, submittedBy, ocrRaw, orderType, null, null, originalOcr, receivedTime
         ], "RAW");
         await invalidateDelivery(env,deliveryBrand,branchCode);
         const updatedRange = String(appendResult?.updates?.updatedRange || '');

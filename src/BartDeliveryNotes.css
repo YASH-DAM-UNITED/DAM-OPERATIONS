@@ -99,3 +99,13 @@
 .dn-schedule-portal .dn-schedule-overlay{z-index:2147483000}
 .dn-schedule-top .dn-schedule-back{display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;width:44px;height:44px;padding:0;position:relative;z-index:1;pointer-events:auto;touch-action:manipulation;border-radius:9px}
 .dn-schedule-top .dn-schedule-back:not(:disabled):hover{background:var(--surface2)}
+
+/* Bakery receipt confirmation: shared by all staff brands. */
+.dn-bakery-fields{display:grid;gap:10px;margin:16px 0}
+.dn-bakery-fields label{display:grid;gap:7px;font-size:13px;font-weight:700;color:var(--text)}
+.dn-bakery-fields input{min-height:44px;min-width:0;width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--input);color:var(--text);font:inherit}
+.dn-bakery-quick,.dn-bakery-actions{display:flex;gap:8px;align-items:center}
+.dn-bakery-quick button{flex:1}
+.dn-bakery-quick button[aria-pressed="true"]{border-color:var(--primary);color:var(--primary)}
+.dn-bakery-actions .dn-schedule-submit{flex:1}
+.dn-bakery-actions .dnv2-button{width:auto;flex-shrink:0}
