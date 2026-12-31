@@ -15,13 +15,14 @@ import {
   EyeOff,
   Activity,
   Boxes,
-  Sparkles,
   Search,
   MapPin,
   ChevronRight,
   LoaderCircle,
   RefreshCcw,
   AlertCircle,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 import "./index.css";
@@ -33,6 +34,7 @@ import BrandAdminPortal from "./BrandAdminPortal.jsx";
 import UnifiedStreamlitReport from "./UnifiedStreamlitReport.jsx";
 import AdminBrandGateway from "./AdminBrandGateway.jsx";
 import BartAdminPortal from "./BartAdminPortal.jsx";
+import "./DamHomeGlass.css";
 
 /* =========================================================
    API
@@ -197,6 +199,9 @@ function LoginModal({ portal, close }) {
       >
         <motion.div
           className="login-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${portal.title} Access`}
           initial={{
             opacity: 0,
             y: 35,
@@ -214,7 +219,7 @@ function LoginModal({ portal, close }) {
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button className="modal-close" onClick={close}>
+          <button className="modal-close" type="button" aria-label="Close access dialog" onClick={close}>
             <X size={18} />
           </button>
 
@@ -279,138 +284,125 @@ function LoginModal({ portal, close }) {
    HOME
 ========================================================= */
 
+const HOME_THEME_KEY = "dam-home-theme";
+
+function getHomeTheme() {
+  try {
+    const saved = window.localStorage.getItem(HOME_THEME_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 function Home({ openPortal, activePortal, closePortal }) {
+  const [theme, setTheme] = useState(getHomeTheme);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (event) => {
+      try {
+        if (window.localStorage.getItem(HOME_THEME_KEY)) return;
+      } catch {
+        // Follow the system if no stored preference is available.
+      }
+      setTheme(event.matches ? "dark" : "light");
+    };
+    const onStorage = (event) => {
+      if (event.key === HOME_THEME_KEY) setTheme(getHomeTheme());
+    };
+    media.addEventListener("change", onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      media.removeEventListener("change", onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  function chooseTheme(nextTheme) {
+    setTheme(nextTheme);
+    try {
+      window.localStorage.setItem(HOME_THEME_KEY, nextTheme);
+    } catch {
+      // The current session still keeps the selected theme.
+    }
+  }
+
+  useEffect(() => {
+    if (!activePortal) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") closePortal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activePortal, closePortal]);
+
   return (
-    <div className="app">
-      <div className="background-grid" />
-      <div className="noise" />
+    <div className="dam-home" data-home-theme={theme}>
+      <div className="dh-atmosphere" aria-hidden="true">
+        <div className="dh-horizon" />
+        <div className="dh-ribbon dh-ribbon-top" />
+        <div className="dh-ribbon dh-ribbon-side" />
+        <div className="dh-ribbon dh-ribbon-bottom" />
+        <div className="dh-ribbon dh-ribbon-low" />
+        <div className="dh-floor" />
+      </div>
 
-      <div className="orb orb-one" />
-      <div className="orb orb-two" />
-      <div className="orb orb-three" />
+      <header className="dh-topbar">
+        <div className="dh-brand-strip" aria-label="BART, GLOR and MOOMA">
+          <Building2 size={17} aria-hidden="true" />
+          <span>BART</span><i aria-hidden="true" />
+          <span>GLOR</span><i aria-hidden="true" />
+          <span>MOOMA</span>
+        </div>
+        <div className="dh-theme-switch" role="group" aria-label="Landing page appearance">
+          <button type="button" aria-label="Light mode" aria-pressed={theme === "light"} onClick={() => chooseTheme("light")}>
+            <Sun size={17} aria-hidden="true" />
+            <span>Light</span>
+          </button>
+          <button type="button" aria-label="Dark mode" aria-pressed={theme === "dark"} onClick={() => chooseTheme("dark")}>
+            <Moon size={17} aria-hidden="true" />
+            <span>Dark</span>
+          </button>
+        </div>
+      </header>
 
-      <nav className="navbar">
-        <DAMLogo />
-        <SystemStatus />
-      </nav>
+      <main className="dh-main">
+        <div className="dh-heading">
+          <h1 className="dh-wordmark" aria-label="DAM Operations">
+            <span className="dh-wordmark-dam" aria-hidden="true">DAM<span className="dh-logo-sweep" /></span>
+            <span className="dh-wordmark-operations" aria-hidden="true"><i />OPERATIONS<i /></span>
+          </h1>
+          <p>Branch operations &amp; management portal</p>
+        </div>
 
-      <main className="hero">
-        <motion.div
-          className="hero-badge"
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <Sparkles size={13} />
-          INTERNAL OPERATIONS NETWORK
-        </motion.div>
-
-        <motion.h1
-          initial={{ opacity: 0, y: 35 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75 }}
-        >
-          One network.
-          <br />
-          <span>Every operation.</span>
-        </motion.h1>
-
-        <motion.p
-          className="hero-description"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          The central operating system for branch teams, workforce management,
-          inventory movement and executive control.
-        </motion.p>
-
-        <motion.div
-          className="live-info"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-        >
-          <div>
-            <Activity size={15} />
-            Live Operations
-          </div>
-
-          <span className="info-divider" />
-
-          <div>
-            <Boxes size={15} />
-            Multi-Brand Network
-          </div>
-
-          <span className="info-divider" />
-
-          <div>
-            <ShieldCheck size={15} />
-            Secure Access
-          </div>
-        </motion.div>
-
-        <div className="portal-grid">
+        <div className="dh-portals" aria-label="Operations portals">
           {portals.map((portal, index) => {
             const Icon = portal.icon;
-
             return (
-              <motion.article
+              <button
+                type="button"
                 key={portal.id}
-                className={`portal-card ${portal.id}`}
-                initial={{
-                  opacity: 0,
-                  y: 45,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                transition={{
-                  delay: 0.35 + index * 0.09,
-                }}
-                whileHover={{ y: -8 }}
+                className={`dh-portal dh-portal-${portal.id}`}
+                style={{ "--dh-delay": `${index * 100}ms` }}
+                onClick={() => openPortal(portal)}
+                aria-label={portal.button}
               >
-                <div className="card-shine" />
-
-                <div className="card-top">
-                  <div className="portal-icon">
-                    <Icon size={23} />
-                  </div>
-
-                  <span className="portal-number">
-                    {portal.number}
-                  </span>
-                </div>
-
-                <div className="portal-badge">
-                  {portal.badge}
-                </div>
-
-                <h2>{portal.title}</h2>
-
-                <h3>{portal.subtitle}</h3>
-
-                <p>{portal.description}</p>
-
-                <button
-                  className="portal-button"
-                  onClick={() => openPortal(portal)}
-                >
-                  {portal.button}
-
-                  <div className="arrow-circle">
-                    <ArrowRight size={17} />
-                  </div>
-                </button>
-              </motion.article>
+                <span className="dh-glass-flow" aria-hidden="true" />
+                <span className="dh-portal-icon"><Icon size={43} strokeWidth={1.65} aria-hidden="true" /></span>
+                <span className="dh-portal-name">{portal.title}</span>
+                <span className="dh-portal-subtitle">{portal.subtitle}</span>
+                <span className="dh-enter" aria-hidden="true"><ArrowRight size={26} strokeWidth={1.8} /></span>
+              </button>
             );
           })}
         </div>
       </main>
-
-      <LoginModal
-        portal={activePortal}
-        close={closePortal}
-      />
+      <footer className="dh-footer">
+        <span>Inventory · Deliveries · Transfers · Reporting</span>
+      </footer>
+      {activePortal && <LoginModal portal={activePortal} close={closePortal} />}
     </div>
   );
 }
