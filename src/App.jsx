@@ -22,11 +22,12 @@ import {
   LoaderCircle,
   RefreshCcw,
   AlertCircle,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 import "./index.css";
 import "./CinematicBranch.css";
-import "./HomePrism.css";
 import BartStaffDashboard from "./BartStaffDashboard.jsx";
 import MoomaPortal from "./mooma/MoomaPortal.jsx";
 import GlorPortal from "./glor/GlorPortal.jsx";
@@ -34,6 +35,7 @@ import BrandAdminPortal from "./BrandAdminPortal.jsx";
 import UnifiedStreamlitReport from "./UnifiedStreamlitReport.jsx";
 import AdminBrandGateway from "./AdminBrandGateway.jsx";
 import BartAdminPortal from "./BartAdminPortal.jsx";
+import "./HomePrism.css";
 
 /* =========================================================
    API
@@ -280,127 +282,217 @@ function LoginModal({ portal, close }) {
    HOME
 ========================================================= */
 
-function Home({ openPortal, activePortal, closePortal }) {
-  const media = () => window.matchMedia('(prefers-color-scheme: dark)');
-  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('dam-home-theme') || (media().matches ? 'dark' : 'light'); } catch { return media().matches ? 'dark' : 'light'; } });
-  const [opening, setOpening] = useState(null);
-  const timer = useRef(null);
+const HOME_THEME_KEY = "dam-home-theme";
+const HOME_THEME_QUERY = "(prefers-color-scheme: dark)";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function readHomePreference() {
+  try {
+    const value = window.localStorage.getItem(HOME_THEME_KEY);
+    return value === "light" || value === "dark" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function systemHomeTheme() {
+  return window.matchMedia?.(HOME_THEME_QUERY).matches ? "dark" : "light";
+}
+
+function MercuryThemeToggle({ theme, onChange }) {
+  const position = useRef(theme === "dark" ? 64 : 20);
+  const pathRef = useRef(null);
+  const frameRef = useRef(0);
   useEffect(() => {
-    const mq = media();
-    const change = e => { try { if (localStorage.getItem('dam-home-theme')) return; } catch {} setTheme(e.matches ? 'dark' : 'light'); };
-    if (mq.addEventListener) mq.addEventListener('change', change); else if (mq.addListener) mq.addListener(change);
-    return () => { if (mq.removeEventListener) mq.removeEventListener('change', change); else if (mq.removeListener) mq.removeListener(change); clearTimeout(timer.current); };
-  }, []);
-  const chooseTheme = mode => { setTheme(mode); try { localStorage.setItem('dam-home-theme', mode); } catch {} };
-  const enter = portal => { if (opening) return; setOpening(portal.id); timer.current = setTimeout(() => { setOpening(null); openPortal(portal); }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350); };
+    const end = theme === "dark" ? 64 : 20;
+    const start = position.current;
+    const reduced = window.matchMedia?.(REDUCED_MOTION_QUERY).matches;
+    const shape = (x, w, h) => {
+      const l = x - w, r = x + w;
+      pathRef.current?.setAttribute("d",
+        `M${l} 18 C${l} ${18-h*.93} ${x-w*.63} ${18-h} ${x} ${18-h} C${x+w*.63} ${18-h} ${r} ${18-h*.93} ${r} 18 C${r} ${18+h*.93} ${x+w*.63} ${18+h} ${x} ${18+h} C${x-w*.63} ${18+h} ${l} ${18+h*.93} ${l} 18Z`);
+    };
+    if (reduced || start === end) {
+      position.current = end;
+      shape(end, 15, 14);
+      return;
+    }
+    const began = performance.now();
+    const tick = now => {
+      const t = Math.min(1, (now - began) / 620);
+      const eased = t*t*(3-2*t), stretch = Math.sin(t*Math.PI);
+      position.current = start + (end-start)*eased;
+      shape(position.current, 15 + 9*stretch, 14 - 5*stretch);
+      if (t < 1) frameRef.current = requestAnimationFrame(tick);
+    };
+    frameRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameRef.current);
+  }, [theme]);
+
   return (
-    <div className="app dam-prism-home" data-theme={theme}>
+    <div className="home-mercury" role="group" aria-label="Landing page appearance">
+      <svg viewBox="0 0 84 36" aria-hidden="true">
+        <defs><linearGradient id="home-mercury-metal" x1="0" y1="0" x2=".4" y2="1">
+          <stop stopColor="#fff"/><stop offset=".25" stopColor="#dce4eb"/><stop offset=".48" stopColor="#8796a4"/><stop offset=".65" stopColor="#c2cbd2"/><stop offset=".85" stopColor="#fff"/><stop offset="1" stopColor="#a1afbb"/>
+        </linearGradient></defs>
+        <path ref={pathRef} fill="url(#home-mercury-metal)" d="M5 18 Q5 4 20 4 Q35 4 35 18 Q35 32 20 32 Q5 32 5 18Z"/>
+      </svg>
+      <button type="button" aria-label="Light mode" aria-pressed={theme === "light"} onClick={() => onChange("light")}><Sun size={18}/></button>
+      <button type="button" aria-label="Dark mode" aria-pressed={theme === "dark"} onClick={() => onChange("dark")}><Moon size={18}/></button>
+    </div>
+  );
+}
+
+function Home({ openPortal, activePortal, closePortal }) {
+  const [theme, setTheme] = useState(() => readHomePreference() || systemHomeTheme());
+  const manual = useRef(Boolean(readHomePreference()));
+  const [opening, setOpening] = useState(null);
+  const pending = useRef(null);
+  const timer = useRef(null);
+  const magnetic = useRef({ target: null, frame: 0, rect: null, x: 0, y: 0 });
+
+  useEffect(() => {
+    const mq = window.matchMedia?.(HOME_THEME_QUERY);
+    const change = e => { if (!manual.current) setTheme(e.matches ? "dark" : "light"); };
+    const sync = e => {
+      if (e.key !== HOME_THEME_KEY) return;
+      const saved = readHomePreference();
+      manual.current = Boolean(saved);
+      setTheme(saved || systemHomeTheme());
+    };
+    if (mq?.addEventListener) mq.addEventListener("change", change);
+    else mq?.addListener?.(change);
+    window.addEventListener("storage", sync);
+    return () => {
+      if (mq?.removeEventListener) mq.removeEventListener("change", change);
+      else mq?.removeListener?.(change);
+      window.removeEventListener("storage", sync);
+      clearTimeout(timer.current);
+      cancelAnimationFrame(magnetic.current.frame);
+    };
+  }, []);
+
+  function chooseTheme(mode) {
+    manual.current = true;
+    setTheme(mode);
+    try { window.localStorage.setItem(HOME_THEME_KEY, mode); } catch {}
+  }
+
+  function resetMagnet() {
+    const m = magnetic.current;
+    cancelAnimationFrame(m.frame);
+    if (m.target) {
+      m.target.style.removeProperty("--mag-x");
+      m.target.style.removeProperty("--mag-y");
+    }
+    m.target = null;
+    m.frame = 0;
+    m.rect = null;
+  }
+
+  function moveMagnet(event) {
+    if (pending.current || event.pointerType !== "mouse" ||
+      !window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ||
+      window.matchMedia?.(REDUCED_MOTION_QUERY).matches) return;
+    const target = event.target.closest?.("[data-magnet]");
+    const m = magnetic.current;
+    if (!target || !event.currentTarget.contains(target)) {
+      resetMagnet();
+      return;
+    }
+    if (target !== m.target) {
+      resetMagnet();
+      m.target = target;
+      m.rect = target.getBoundingClientRect();
+    }
+    m.x = event.clientX;
+    m.y = event.clientY;
+    if (m.frame) return;
+    m.frame = requestAnimationFrame(() => {
+      m.frame = 0;
+      if (!m.target || !m.rect) return;
+      const r = m.rect, limit = Number(m.target.dataset.magnet) || 2;
+      const clamp = value => Math.max(-limit, Math.min(limit, value));
+      m.target.style.setProperty("--mag-x", `${clamp((m.x-r.left-r.width/2)*.045)}px`);
+      m.target.style.setProperty("--mag-y", `${clamp((m.y-r.top-r.height/2)*.045)}px`);
+    });
+  }
+
+  function enterPortal(portal) {
+    if (pending.current || activePortal) return;
+    resetMagnet();
+    pending.current = portal.id;
+    setOpening(portal.id);
+    timer.current = setTimeout(() => {
+      pending.current = null;
+      setOpening(null);
+      openPortal(portal);
+    }, window.matchMedia?.(REDUCED_MOTION_QUERY).matches ? 0 : 1050);
+  }
+
+  return (
+    <div className="app dam-original-home" data-home-theme={theme} onPointerMove={moveMagnet} onPointerLeave={resetMagnet}>
+      <div className="background-grid" />
+      <div className="noise" />
+      <div className="orb orb-one" />
+      <div className="orb orb-two" />
+      <div className="orb orb-three" />
+
       <nav className="navbar">
-        <DAMLogo />
-        <div className="prism-nav-right"><SystemStatus />
-          <div className="prism-toggle" aria-label="Appearance">
-            <svg viewBox="0 0 82 34" aria-hidden="true"><defs><linearGradient id="dam-mercury" x2=".3" y2="1"><stop stopColor="#fff"/><stop offset=".3" stopColor="#c8d4dd"/><stop offset=".5" stopColor="#83929e"/><stop offset=".8" stopColor="#fff"/><stop offset="1" stopColor="#a5b2bd"/></linearGradient></defs><g fill="url(#dam-mercury)"><ellipse className="mercury-tail" cx="20" cy="17" rx="13" ry="10"/><ellipse className="mercury-drop" cx="20" cy="17" rx="15" ry="13"/></g></svg>
-            <button type="button" aria-label="Light mode" aria-pressed={theme === 'light'} onClick={() => chooseTheme('light')}>☀</button><button type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'} onClick={() => chooseTheme('dark')}>☾</button>
-          </div>
+        <div data-magnet="2"><DAMLogo /></div>
+        <div className="home-nav-right">
+          <div data-magnet="2"><SystemStatus /></div>
+          <MercuryThemeToggle theme={theme} onChange={chooseTheme}/>
         </div>
       </nav>
 
       <main className="hero">
-        <div
-          className="hero-badge"
-        >
+        <div className="hero-badge" data-magnet="2">
           <Sparkles size={13} />
           INTERNAL OPERATIONS NETWORK
         </div>
-
-        <h1
-        >
-          One network.{" "}
-          <span>Every operation.</span>
-        </h1>
-
-        <p
-          className="hero-description"
-        >
+        <h1 data-magnet="3">One network.<br/><span>Every operation.</span></h1>
+        <p className="hero-description" data-magnet="2">
           The central operating system for branch teams, workforce management,
           inventory movement and executive control.
         </p>
-
-        <div
-          className="live-info"
-        >
-          <div>
-            <Activity size={15} />
-            Live Operations
-          </div>
-
-          <span className="info-divider" />
-
-          <div>
-            <Boxes size={15} />
-            Multi-Brand Network
-          </div>
-
-          <span className="info-divider" />
-
-          <div>
-            <ShieldCheck size={15} />
-            Secure Access
-          </div>
+        <div className="live-info">
+          <div data-magnet="2"><Activity size={15}/>Live Operations</div>
+          <span className="info-divider"/>
+          <div data-magnet="2"><Boxes size={15}/>Multi-Brand Network</div>
+          <span className="info-divider"/>
+          <div data-magnet="2"><ShieldCheck size={15}/>Secure Access</div>
         </div>
-
         <div className="portal-grid">
-          {portals.map((portal) => {
+          {portals.map(portal => {
             const Icon = portal.icon;
-
+            const busy = opening === portal.id;
             return (
-              <article
-                key={portal.id}
-                className={`portal-card ${portal.id}`}
-              >
-                
-
+              <article key={portal.id} className={`portal-card ${portal.id}`} data-magnet="4">
                 <div className="card-top">
-                  <div className="portal-icon">
-                    <Icon size={23} />
-                  </div>
-
-                  <span className="portal-number">
-                    {portal.number}
+                  <div className="portal-icon" data-magnet="2"><Icon size={23}/></div>
+                  <span className="portal-number" data-magnet="2">{portal.number}</span>
+                </div>
+                <div className="portal-badge" data-magnet="2">{portal.badge}</div>
+                <h2 data-magnet="2">{portal.title}</h2>
+                <h3 data-magnet="2">{portal.subtitle}</h3>
+                <p data-magnet="2">{portal.description}</p>
+                <button type="button" className={`portal-button aurora-shutter ${busy ? "is-opening" : ""}`}
+                  aria-label={portal.button} aria-busy={busy} disabled={opening !== null}
+                  onClick={() => enterPortal(portal)}>
+                  <span className="aurora-panels" aria-hidden="true">
+                    {[0,1,2,3,4,5].map(i => <i key={i} style={{"--panel-delay": `${i*60}ms`}}/>)}
                   </span>
-                </div>
-
-                <div className="portal-badge">
-                  {portal.badge}
-                </div>
-
-                <h2>{portal.title}</h2>
-
-                <h3>{portal.subtitle}</h3>
-
-                <p>{portal.description}</p>
-
-                <button
-                  className={`portal-button ${opening === portal.id ? 'is-opening' : ''}`}
-                  disabled={opening !== null}
-                  onClick={() => enter(portal)}
-                >
-                  <span className="prism-button-label">{portal.button}</span>
-                  <span className="prism-opening-label">Opening {portal.title}</span>
-                  <div className="arrow-circle">
-                    <ArrowRight size={17} />
-                  </div>
+                  <span className="aurora-label">{portal.button}</span>
+                  <span className="aurora-opening" aria-hidden="true">Opening {portal.title}</span>
+                  <span className="arrow-circle"><ArrowRight size={17}/></span>
                 </button>
               </article>
             );
           })}
         </div>
       </main>
-
-      <LoginModal
-        portal={activePortal}
-        close={closePortal}
-      />
+      <LoginModal portal={activePortal} close={closePortal}/>
     </div>
   );
 }
