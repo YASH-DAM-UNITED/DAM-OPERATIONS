@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 
@@ -15,18 +15,18 @@ import {
   EyeOff,
   Activity,
   Boxes,
+  Sparkles,
   Search,
   MapPin,
   ChevronRight,
   LoaderCircle,
   RefreshCcw,
   AlertCircle,
-  Sun,
-  Moon,
 } from "lucide-react";
 
 import "./index.css";
 import "./CinematicBranch.css";
+import "./HomePrism.css";
 import BartStaffDashboard from "./BartStaffDashboard.jsx";
 import MoomaPortal from "./mooma/MoomaPortal.jsx";
 import GlorPortal from "./glor/GlorPortal.jsx";
@@ -34,7 +34,6 @@ import BrandAdminPortal from "./BrandAdminPortal.jsx";
 import UnifiedStreamlitReport from "./UnifiedStreamlitReport.jsx";
 import AdminBrandGateway from "./AdminBrandGateway.jsx";
 import BartAdminPortal from "./BartAdminPortal.jsx";
-import "./DamHomeGlass.css";
 
 /* =========================================================
    API
@@ -199,9 +198,6 @@ function LoginModal({ portal, close }) {
       >
         <motion.div
           className="login-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${portal.title} Access`}
           initial={{
             opacity: 0,
             y: 35,
@@ -219,7 +215,7 @@ function LoginModal({ portal, close }) {
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button className="modal-close" type="button" aria-label="Close access dialog" onClick={close}>
+          <button className="modal-close" onClick={close}>
             <X size={18} />
           </button>
 
@@ -284,125 +280,167 @@ function LoginModal({ portal, close }) {
    HOME
 ========================================================= */
 
-const HOME_THEME_KEY = "dam-home-theme";
-
-function getHomeTheme() {
-  try {
-    const saved = window.localStorage.getItem(HOME_THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // Storage can be unavailable in private browsing.
-  }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
 function Home({ openPortal, activePortal, closePortal }) {
-  const [theme, setTheme] = useState(getHomeTheme);
-
+  const media = () => window.matchMedia('(prefers-color-scheme: dark)');
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('dam-home-theme') || (media().matches ? 'dark' : 'light'); } catch { return media().matches ? 'dark' : 'light'; } });
+  const [opening, setOpening] = useState(null);
+  const timer = useRef(null);
   useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = (event) => {
-      try {
-        if (window.localStorage.getItem(HOME_THEME_KEY)) return;
-      } catch {
-        // Follow the system if no stored preference is available.
-      }
-      setTheme(event.matches ? "dark" : "light");
-    };
-    const onStorage = (event) => {
-      if (event.key === HOME_THEME_KEY) setTheme(getHomeTheme());
-    };
-    media.addEventListener("change", onChange);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      media.removeEventListener("change", onChange);
-      window.removeEventListener("storage", onStorage);
-    };
+    const mq = media();
+    const change = e => { try { if (localStorage.getItem('dam-home-theme')) return; } catch {} setTheme(e.matches ? 'dark' : 'light'); };
+    mq.addEventListener('change', change);
+    return () => { mq.removeEventListener('change', change); clearTimeout(timer.current); };
   }, []);
-
-  function chooseTheme(nextTheme) {
-    setTheme(nextTheme);
-    try {
-      window.localStorage.setItem(HOME_THEME_KEY, nextTheme);
-    } catch {
-      // The current session still keeps the selected theme.
-    }
-  }
-
-  useEffect(() => {
-    if (!activePortal) return;
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") closePortal();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePortal, closePortal]);
-
+  const chooseTheme = mode => { setTheme(mode); try { localStorage.setItem('dam-home-theme', mode); } catch {} };
+  const enter = portal => { if (opening) return; setOpening(portal.id); timer.current = setTimeout(() => { setOpening(null); openPortal(portal); }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 850); };
   return (
-    <div className="dam-home" data-home-theme={theme}>
-      <div className="dh-atmosphere" aria-hidden="true">
-        <div className="dh-horizon" />
-        <div className="dh-ribbon dh-ribbon-top" />
-        <div className="dh-ribbon dh-ribbon-side" />
-        <div className="dh-ribbon dh-ribbon-bottom" />
-        <div className="dh-ribbon dh-ribbon-low" />
-        <div className="dh-floor" />
+    <div className="app dam-prism-home" data-theme={theme}>
+      <div className="prism-art" aria-hidden="true">
+        <svg viewBox="0 0 800 440" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="dam-ruby" x2=".8" y2="1"><stop stopColor="#fff0f3"/><stop offset=".25" stopColor="#b81f45"/><stop offset=".4" stopColor="#ffd9e2"/><stop offset=".58" stopColor="#9b1238"/><stop offset=".75" stopColor="#ffedf2"/><stop offset="1" stopColor="#d84467"/></linearGradient>
+            <linearGradient id="dam-jade" x2=".8" y2="1"><stop stopColor="#f4fff9"/><stop offset=".3" stopColor="#b5e9d6"/><stop offset=".5" stopColor="#42b58f"/><stop offset=".7" stopColor="#e7fff5"/><stop offset="1" stopColor="#80cdb2"/></linearGradient>
+            <linearGradient id="dam-spectrum" x2=".8" y2="1"><stop stopColor="#f79cbd"/><stop offset=".19" stopColor="#ffcaa5"/><stop offset=".36" stopColor="#f9efad"/><stop offset=".53" stopColor="#9ce8cb"/><stop offset=".7" stopColor="#a0d7f7"/><stop offset=".86" stopColor="#b7b6f3"/><stop offset="1" stopColor="#eeb2df"/></linearGradient>
+            <filter id="dam-refraction-blur"><feGaussianBlur stdDeviation="13"/></filter>
+          </defs>
+          <g className="prism-light-art">
+            <g className="prism-reflections" fill="none" stroke="url(#dam-spectrum)"><path d="M-100 350C120 120 300 290 490 -80" strokeWidth="65" opacity=".32" filter="url(#dam-refraction-blur)"/><path d="M340 520C530 230 700 350 890 100" strokeWidth="85" opacity=".48" filter="url(#dam-refraction-blur)"/></g>
+            <path d="M-60 32C80 -65 230 -28 204 58C185 122 72 81 70 148C67 202 156 214 135 280C113 350 4 328 -40 290L-20 244C42 290 92 278 80 245C63 200 3 201 8 143C13 66 133 80 140 38C145 5 25 4 -60 83Z" fill="url(#dam-jade)" opacity=".55" stroke="url(#dam-spectrum)"/>
+            <path d="M850 30C695 -38 631 40 680 109C710 150 795 138 771 200C746 258 624 205 610 296C595 389 725 406 695 477L760 480C792 382 665 365 678 309C691 254 797 296 829 221C862 142 758 117 735 78C708 34 790 35 850 79Z" fill="url(#dam-ruby)" opacity=".85" stroke="url(#dam-spectrum)"/>
+            <path d="M833 54C730 1 671 38 707 89C743 140 816 129 799 207C783 279 648 231 644 303C640 366 753 393 729 470" fill="none" stroke="url(#dam-spectrum)" strokeWidth="4"/>
+          </g>
+          <g className="prism-dark-art" fill="none"><path d="M-80 210Q130 10 370 -30" stroke="#25dba5" strokeWidth="2" opacity=".5"/><path d="M380 490Q650 270 880 310" stroke="#ff476b" strokeWidth="2" opacity=".5"/></g>
+        </svg>
       </div>
-
-      <header className="dh-topbar">
-        <div className="dh-brand-strip" aria-label="BART, GLOR and MOOMA">
-          <Building2 size={17} aria-hidden="true" />
-          <span>BART</span><i aria-hidden="true" />
-          <span>GLOR</span><i aria-hidden="true" />
-          <span>MOOMA</span>
+      <nav className="navbar">
+        <DAMLogo />
+        <div className="prism-nav-right"><SystemStatus />
+          <div className="prism-toggle" aria-label="Appearance">
+            <svg viewBox="0 0 82 34" aria-hidden="true"><defs><linearGradient id="dam-mercury" x2=".3" y2="1"><stop stopColor="#fff"/><stop offset=".3" stopColor="#c8d4dd"/><stop offset=".5" stopColor="#83929e"/><stop offset=".8" stopColor="#fff"/><stop offset="1" stopColor="#a5b2bd"/></linearGradient><filter id="dam-goo"><feGaussianBlur stdDeviation="1.8"/><feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9"/></filter></defs><g filter="url(#dam-goo)" fill="url(#dam-mercury)"><ellipse className="mercury-tail" cx="20" cy="17" rx="13" ry="10"/><ellipse className="mercury-drop" cx="20" cy="17" rx="15" ry="13"/></g></svg>
+            <button type="button" aria-label="Light mode" aria-pressed={theme === 'light'} onClick={() => chooseTheme('light')}>☀</button><button type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'} onClick={() => chooseTheme('dark')}>☾</button>
+          </div>
         </div>
-        <div className="dh-theme-switch" role="group" aria-label="Landing page appearance">
-          <button type="button" aria-label="Light mode" aria-pressed={theme === "light"} onClick={() => chooseTheme("light")}>
-            <Sun size={17} aria-hidden="true" />
-            <span>Light</span>
-          </button>
-          <button type="button" aria-label="Dark mode" aria-pressed={theme === "dark"} onClick={() => chooseTheme("dark")}>
-            <Moon size={17} aria-hidden="true" />
-            <span>Dark</span>
-          </button>
-        </div>
-      </header>
+      </nav>
 
-      <main className="dh-main">
-        <div className="dh-heading">
-          <h1 className="dh-wordmark" aria-label="DAM Operations">
-            <span className="dh-wordmark-dam" aria-hidden="true">DAM<span className="dh-logo-sweep" /></span>
-            <span className="dh-wordmark-operations" aria-hidden="true"><i />OPERATIONS<i /></span>
-          </h1>
-          <p>Branch operations &amp; management portal</p>
-        </div>
+      <main className="hero">
+        <motion.div
+          className="hero-badge"
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          <Sparkles size={13} />
+          INTERNAL OPERATIONS NETWORK
+        </motion.div>
 
-        <div className="dh-portals" aria-label="Operations portals">
+        <motion.h1
+          initial={{ opacity: 0, y: 35 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.75 }}
+        >
+          One network.{" "}
+          <span>Every operation.</span>
+        </motion.h1>
+
+        <motion.p
+          className="hero-description"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          The central operating system for branch teams, workforce management,
+          inventory movement and executive control.
+        </motion.p>
+
+        <motion.div
+          className="live-info"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          <div>
+            <Activity size={15} />
+            Live Operations
+          </div>
+
+          <span className="info-divider" />
+
+          <div>
+            <Boxes size={15} />
+            Multi-Brand Network
+          </div>
+
+          <span className="info-divider" />
+
+          <div>
+            <ShieldCheck size={15} />
+            Secure Access
+          </div>
+        </motion.div>
+
+        <div className="portal-grid">
           {portals.map((portal, index) => {
             const Icon = portal.icon;
+
             return (
-              <button
-                type="button"
+              <motion.article
                 key={portal.id}
-                className={`dh-portal dh-portal-${portal.id}`}
-                style={{ "--dh-delay": `${index * 100}ms` }}
-                onClick={() => openPortal(portal)}
-                aria-label={portal.button}
+                className={`portal-card ${portal.id}`}
+                initial={{
+                  opacity: 0,
+                  y: 45,
+                }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                }}
+                transition={{
+                  delay: 0.35 + index * 0.09,
+                }}
+                whileHover={{ y: -8 }}
               >
-                <span className="dh-glass-flow" aria-hidden="true" />
-                <span className="dh-portal-icon"><Icon size={43} strokeWidth={1.65} aria-hidden="true" /></span>
-                <span className="dh-portal-name">{portal.title}</span>
-                <span className="dh-portal-subtitle">{portal.subtitle}</span>
-                <span className="dh-enter" aria-hidden="true"><ArrowRight size={26} strokeWidth={1.8} /></span>
-              </button>
+                <div className="card-shine" />
+
+                <div className="card-top">
+                  <div className="portal-icon">
+                    <Icon size={23} />
+                  </div>
+
+                  <span className="portal-number">
+                    {portal.number}
+                  </span>
+                </div>
+
+                <div className="portal-badge">
+                  {portal.badge}
+                </div>
+
+                <h2>{portal.title}</h2>
+
+                <h3>{portal.subtitle}</h3>
+
+                <p>{portal.description}</p>
+
+                <button
+                  className={`portal-button ${opening === portal.id ? 'is-opening' : ''}`}
+                  disabled={opening !== null}
+                  onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.style.setProperty('--magnet', `${Math.max(-2, Math.min(9, (e.clientX-r.left-16)*.12))}px`); }}
+                  onPointerLeave={e => e.currentTarget.style.removeProperty('--magnet')}
+                  onClick={() => enter(portal)}
+                >
+                  <span className="prism-button-label">{portal.button}</span>
+                  <span className="prism-opening-label">Opening {portal.title}</span>
+                  <div className="arrow-circle">
+                    <ArrowRight size={17} />
+                  </div>
+                </button>
+              </motion.article>
             );
           })}
         </div>
       </main>
-      <footer className="dh-footer">
-        <span>Inventory · Deliveries · Transfers · Reporting</span>
-      </footer>
-      {activePortal && <LoginModal portal={activePortal} close={closePortal} />}
+
+      <LoginModal
+        portal={activePortal}
+        close={closePortal}
+      />
     </div>
   );
 }
